@@ -1,7 +1,12 @@
 name: deploy-pages
 
+# Deploy only after sync-source finishes, so a deploy can never build a tree
+# from before the source sync commit landed. workflow_dispatch stays available
+# for a manual rebuild of the current main.
 on:
-  push:
+  workflow_run:
+    workflows: ["sync-source"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
@@ -16,9 +21,13 @@ concurrency:
 
 jobs:
   build:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
