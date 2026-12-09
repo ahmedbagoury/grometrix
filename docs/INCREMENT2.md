@@ -70,3 +70,12 @@ proposal path is wired, validated and dormant.
 - Live checks: migration applied to the Supabase project, competitor added and analysed as the
   consultant, read back as the client, a real PDF and DOCX uploaded through the client page with
   the extracted text shown, and a finding quoted from that text.
+
+## Deploy pipeline
+
+`.github/workflows/deploy.yml` now runs on `workflow_run` of `sync-source` (plus manual
+`workflow_dispatch`), checking out the commit that sync produced. Before this, `deploy-pages`
+also fired on `push`, so it could build the tree from before `sync-source` finished unpacking
+an uploaded archive, and the live site kept serving the previous bundle. The archive route
+cannot change files under `.github/workflows/` (GitHub blocks a `GITHUB_TOKEN` push that edits
+a workflow file), so workflow changes go in through the GitHub file editor.
