@@ -7,3 +7,5 @@ dist-ssr
 *.local
 .DS_Store
 coverage
+tsconfig.app.tsbuildinfo
+tsconfig.node.tsbuildinfo
