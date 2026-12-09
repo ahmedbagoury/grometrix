@@ -1,0 +1,70 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Design tokens - single source of truth, mirrored in src/design/tokens.ts */
+    --color-canvas: #f5f6f3;
+    --color-surface: #ffffff;
+    --color-ink: #111318;
+    --color-muted: #777f89;
+    --color-line: #e4e7e2;
+    --color-dark: #20242b;
+    --color-accent: #b8f36b;
+    --color-success: #27865a;
+    --color-warning: #d99a35;
+    --color-critical: #d95757;
+    --color-info: #4788ce;
+    --color-neutral: #8b929c;
+    --radius-button: 8px;
+    --radius-card: 12px;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-canvas text-ink font-sans text-body antialiased;
+    font-feature-settings: 'cv05' 1, 'ss01' 1;
+  }
+
+  [dir='rtl'] body,
+  html[lang='ar'] body {
+    @apply font-arabic;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply text-ink;
+  }
+
+  /* Tabular numbers for every figure, score and percentage */
+  .tabular,
+  table,
+  .kpi {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-canvas;
+  }
+
+  ::selection {
+    background: #d9f7a8;
+    color: #111318;
+  }
+}
+
+@layer components {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #d5d9d2 transparent;
+  }
+}
