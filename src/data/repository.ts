@@ -11,6 +11,9 @@ import type {
   Client,
   Comment,
   CommentEntity,
+  Competitor,
+  CompetitorAnalysis,
+  CompetitorSocials,
   ConsultantNote,
   CriterionAssessment,
   DocumentCategory,
@@ -67,11 +70,29 @@ export interface ActionItemWrite {
   accepted: boolean | null
 }
 
+export interface CompetitorWrite {
+  businessId: string
+  name: string
+  website: string
+  socials: CompetitorSocials
+  relationship: Competitor['relationship']
+  notes: string
+  approximate: boolean
+}
+
+export interface CompetitorAnalysisWrite {
+  analysis: CompetitorAnalysis
+}
+
 export interface DocumentWrite {
   businessId: string
   category: DocumentCategory
   note: string
   file: File
+  /** Text pulled out of the file in the browser before upload. */
+  extractedText?: string
+  extractionStatus?: BusinessDocument['extractionStatus']
+  extractionNote?: string
 }
 
 export interface CommentWrite {
@@ -121,9 +142,19 @@ export interface Repository {
   createBusiness(input: BusinessWrite): Promise<Business>
   updateBusiness(id: string, patch: Partial<BusinessWrite>): Promise<Business>
 
+  listCompetitors(businessId: string): Promise<Competitor[]>
+  createCompetitor(input: CompetitorWrite): Promise<Competitor>
+  updateCompetitor(id: string, patch: Partial<CompetitorWrite>): Promise<Competitor>
+  setCompetitorAnalysis(id: string, analysis: CompetitorAnalysis): Promise<Competitor>
+  deleteCompetitor(id: string): Promise<void>
+
   listDocuments(businessId: string): Promise<BusinessDocument[]>
   uploadDocument(input: DocumentWrite): Promise<BusinessDocument>
   deleteDocument(id: string): Promise<void>
+  setDocumentExtraction(
+    id: string,
+    extraction: { extractedText: string; status: BusinessDocument['extractionStatus']; note: string },
+  ): Promise<BusinessDocument>
   documentUrl(document: BusinessDocument): Promise<string | null>
 
   listAudits(): Promise<Audit[]>

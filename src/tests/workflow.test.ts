@@ -42,7 +42,7 @@ describe('end-to-end audit workflow and client isolation', () => {
       description: 'A business created by the acceptance test.',
       productsServices: 'Advisory',
       targetAudience: 'Small firms',
-      competitors: '',
+      competitorCountEstimate: 3,
       goals: 'Grow revenue',
       stage: 'early',
     })
@@ -105,9 +105,9 @@ describe('end-to-end audit workflow and client isolation', () => {
 
     // 9. client updates their business profile
     const ownBusinesses = await clientRepoA.listBusinesses()
-    await clientRepoA.updateBusiness(ownBusinesses[0].id, { competitors: 'Three named rivals' })
+    await clientRepoA.updateBusiness(ownBusinesses[0].id, { targetAudience: 'Three named segments' })
     const updated = await clientRepoA.getBusiness(ownBusinesses[0].id)
-    expect(updated?.competitors).toBe('Three named rivals')
+    expect(updated?.targetAudience).toBe('Three named segments')
 
     // 10. client uploads a document
     const file = new File(['brand guidelines'], 'brand.pdf', { type: 'application/pdf' })
@@ -203,5 +203,84 @@ describe('end-to-end audit workflow and client isolation', () => {
     const after = (await adminRepo.getVersion(audit.currentVersionId!))!.scores
     expect(after.healthScore).toBe(before.healthScore)
     expect(after.coverage).toBe(before.coverage)
+  })
+  it('keeps the competitor set consultant-only and readable by the client', async () => {
+    const adminRepo = session()
+    const clientRepo = session(clientA)
+    const business = (await adminRepo.listBusinesses()).find((row) => row.clientId === clientA.clientId)!
+
+    // The client reads the seeded set but cannot write it.
+    const seeded = await clientRepo.listCompetitors(business.id)
+    expect(seeded.length).toBeGreaterThan(0)
+    await expect(
+      clientRepo.createCompetitor({
+        businessId: business.id,
+        name: 'Client-added rival',
+        website: '',
+        socials: { instagram: '', facebook: '', linkedin: '', x: '', tiktok: '', other: '' },
+        relationship: 'direct',
+        notes: '',
+        approximate: false,
+      }),
+    ).rejects.toBeInstanceOf(RepositoryError)
+
+    // The consultant adds one, analyses it, and the client sees the update.
+    const created = await adminRepo.createCompetitor({
+      businessId: business.id,
+      name: 'Verified Rival',
+      website: 'https://rival.example',
+      socials: { instagram: '@rival', facebook: '', linkedin: '', x: '', tiktok: '', other: '' },
+      relationship: 'indirect',
+      notes: 'Cheaper, less reporting.',
+      approximate: false,
+    })
+    await adminRepo.setCompetitorAnalysis(created.id, {
+      positioning: 'Cheap and fast',
+      audience: 'Small teams',
+      pricing: '',
+      strengths: '',
+      weaknesses: '',
+      channels: '',
+      source: 'manual',
+      updatedAt: '',
+    })
+    const clientView = await session(clientA).listCompetitors(business.id)
+    const seen = clientView.find((row) => row.id === created.id)!
+    expect(seen.analysis.positioning).toBe('Cheap and fast')
+    expect(seen.analysis.source).toBe('manual')
+
+    // A client of another business never sees this one.
+    await expect(session(clientB).listCompetitors(business.id)).rejects.toBeInstanceOf(RepositoryError)
+
+    // Removing it takes it out of the client's view too.
+    await adminRepo.deleteCompetitor(created.id)
+    const afterDelete = await session(clientA).listCompetitors(business.id)
+    expect(afterDelete.some((row) => row.id === created.id)).toBe(false)
+  })
+
+  it('keeps the text extracted from a document with the document', async () => {
+    const adminRepo = session()
+    const business = (await adminRepo.listBusinesses()).find((row) => row.name === 'Northwind Analytics')!
+    const file = new File(['Revenue grew 12% in Q3.'], 'q3.txt', { type: 'text/plain' })
+    const document = await adminRepo.uploadDocument({
+      businessId: business.id,
+      category: 'financial',
+      note: 'Added by the consultant',
+      file,
+      extractedText: 'Revenue grew 12% in Q3.',
+      extractionStatus: 'extracted',
+      extractionNote: 'Plain text read.',
+    })
+    expect(document.extractedText).toContain('12%')
+
+    const updated = await adminRepo.setDocumentExtraction(document.id, {
+      extractedText: 'Revenue grew 14% in Q4.',
+      status: 'extracted',
+      note: 'Re-read.',
+    })
+    expect(updated.extractedText).toContain('14%')
+
+    const clientView = await session(clientA).listDocuments(business.id)
+    expect(clientView.find((row) => row.id === document.id)?.extractionStatus).toBe('extracted')
   })
 })

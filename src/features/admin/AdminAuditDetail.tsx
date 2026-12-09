@@ -440,6 +440,7 @@ export function AdminAuditDetail() {
         }}
         onSave={saveFinding}
         onDelete={editingFinding ? deleteFinding : undefined}
+        businessId={audit.businessId}
       />
 
       <Modal

@@ -19,7 +19,7 @@ function business(overrides: Partial<Business> = {}): Business {
     description: 'A test business',
     productsServices: 'Software',
     targetAudience: 'Teams',
-    competitors: 'Two rivals',
+    competitorCountEstimate: 4,
     goals: 'Grow',
     stage: 'growing',
     createdAt: '',
@@ -71,7 +71,7 @@ describe('profileCompleteness', () => {
   })
 
   it('drops as fields are cleared', () => {
-    expect(profileCompleteness(business({ competitors: '', goals: '   ' }))).toBeLessThan(100)
+    expect(profileCompleteness(business({ competitorCountEstimate: 0, goals: '   ' }))).toBeLessThan(100)
   })
 
   it('is 0 without a business', () => {

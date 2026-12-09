@@ -76,12 +76,67 @@ export interface Business {
   description: string
   productsServices: string
   targetAudience: string
-  competitors: string
+  /**
+   * Consultant-maintained estimate of how many competitors exist in the market.
+   * The client never supplies this: the consultant keeps it current and the client
+   * reads it against the mapped competitor set.
+   */
+  competitorCountEstimate: number
   goals: string
   stage: BusinessStage | ''
   createdAt: string
   updatedAt: string
 }
+
+/**
+ * A named competitor, maintained by the consultant. The client sees this list
+ * read-only. `approximate` marks a competitor the consultant knows of but has not
+ * verified yet, so the client can tell a mapped set from a researched one.
+ */
+export interface Competitor {
+  id: string
+  businessId: string
+  clientId: string
+  name: string
+  website: string
+  socials: CompetitorSocials
+  /** How directly this competitor competes: direct, indirect or adjacent. */
+  relationship: CompetitorRelationship
+  /** Short note on positioning or the observable difference. */
+  notes: string
+  /** Fixed-shape analysis so a model can fill it later without a schema change. */
+  analysis: CompetitorAnalysis
+  approximate: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CompetitorSocials {
+  instagram: string
+  facebook: string
+  linkedin: string
+  x: string
+  tiktok: string
+  other: string
+}
+
+export type CompetitorAnalysisField = 'positioning' | 'audience' | 'pricing' | 'strengths' | 'weaknesses' | 'channels'
+
+export interface CompetitorAnalysis {
+  positioning: string
+  audience: string
+  pricing: string
+  strengths: string
+  weaknesses: string
+  channels: string
+  /** Who filled it: the consultant, or the analysis model. Empty when nothing is filled. */
+  source: '' | 'manual' | 'ai'
+  updatedAt: string
+}
+
+export type CompetitorRelationship = 'direct' | 'indirect' | 'adjacent'
+
+export type DocumentExtractionStatus = 'none' | 'extracted' | 'empty' | 'unsupported' | 'failed'
 
 export type DocumentCategory =
   | 'brand_guidelines'
@@ -103,6 +158,10 @@ export interface BusinessDocument {
   category: DocumentCategory
   storagePath: string
   note: string
+  /** Text pulled out of the file in the browser, so the file becomes usable data. */
+  extractedText: string
+  extractionStatus: DocumentExtractionStatus
+  extractionNote: string
   uploadedBy: string
   createdAt: string
   /** Demo mode keeps the file in the browser; Supabase mode stores it in a private bucket. */

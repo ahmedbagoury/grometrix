@@ -12,6 +12,7 @@ import type {
   Client,
   Comment,
   CommentEntity,
+  Competitor,
   ConsultantNote,
   CriterionAssessment,
   DocumentCategory,
@@ -91,7 +92,7 @@ function toBusiness(row: Row): Business {
     description: str(row.description),
     productsServices: str(row.products_services),
     targetAudience: str(row.target_audience),
-    competitors: str(row.competitors),
+    competitorCountEstimate: num(row.competitor_count_estimate),
     goals: str(row.goals),
     stage: (str(row.stage) as Business['stage']) || '',
     createdAt: str(row.created_at),
@@ -110,8 +111,46 @@ function toDocument(row: Row): BusinessDocument {
     category: str(row.category, 'other') as DocumentCategory,
     storagePath: str(row.storage_path),
     note: str(row.note),
+    extractedText: str(row.extracted_text),
+    extractionStatus: (str(row.extraction_status, 'none') as BusinessDocument['extractionStatus']) ?? 'none',
+    extractionNote: str(row.extraction_note),
     uploadedBy: str(row.uploaded_by),
     createdAt: str(row.created_at),
+  }
+}
+
+function toCompetitor(row: Row): Competitor {
+  const socials = (row.socials ?? {}) as Row
+  const analysis = (row.analysis ?? {}) as Row
+  return {
+    id: str(row.id),
+    businessId: str(row.business_id),
+    clientId: str(row.client_id),
+    name: str(row.name),
+    website: str(row.website),
+    socials: {
+      instagram: str(socials.instagram),
+      facebook: str(socials.facebook),
+      linkedin: str(socials.linkedin),
+      x: str(socials.x),
+      tiktok: str(socials.tiktok),
+      other: str(socials.other),
+    },
+    relationship: (str(row.relationship, 'direct') as Competitor['relationship']) ?? 'direct',
+    notes: str(row.notes),
+    analysis: {
+      positioning: str(analysis.positioning),
+      audience: str(analysis.audience),
+      pricing: str(analysis.pricing),
+      strengths: str(analysis.strengths),
+      weaknesses: str(analysis.weaknesses),
+      channels: str(analysis.channels),
+      source: analysis.source === 'ai' ? 'ai' : analysis.source === 'manual' ? 'manual' : '',
+      updatedAt: str(analysis.updatedAt),
+    },
+    approximate: row.approximate === true,
+    createdAt: str(row.created_at),
+    updatedAt: str(row.updated_at),
   }
 }
 
@@ -369,7 +408,7 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
           description: input.description,
           products_services: input.productsServices,
           target_audience: input.targetAudience,
-          competitors: input.competitors,
+          competitor_count_estimate: input.competitorCountEstimate,
           goals: input.goals,
           stage: input.stage || null,
         })
@@ -396,7 +435,9 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
           ...(patch.description !== undefined ? { description: patch.description } : {}),
           ...(patch.productsServices !== undefined ? { products_services: patch.productsServices } : {}),
           ...(patch.targetAudience !== undefined ? { target_audience: patch.targetAudience } : {}),
-          ...(patch.competitors !== undefined ? { competitors: patch.competitors } : {}),
+          ...(patch.competitorCountEstimate !== undefined
+            ? { competitor_count_estimate: patch.competitorCountEstimate }
+            : {}),
           ...(patch.goals !== undefined ? { goals: patch.goals } : {}),
           ...(patch.stage !== undefined ? { stage: patch.stage || null } : {}),
         })
@@ -405,6 +446,73 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
         .single()
       if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
       return toBusiness(result.data as Row)
+    },
+
+    async listCompetitors(businessId) {
+      const result = await client
+        .from('competitors')
+        .select('*')
+        .eq('business_id', businessId)
+        .order('created_at', { ascending: true })
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return table(result.data as Row[] | null, toCompetitor)
+    },
+
+    async createCompetitor(input) {
+      const business = await repository.getBusiness(input.businessId)
+      if (!business) throw new RepositoryError('Business not found.', 'not_found')
+      const result = await client
+        .from('competitors')
+        .insert({
+          business_id: business.id,
+          client_id: business.clientId,
+          name: input.name,
+          website: input.website,
+          socials: input.socials,
+          relationship: input.relationship,
+          notes: input.notes,
+          approximate: input.approximate,
+          analysis: {},
+          created_by: currentUser.id,
+        })
+        .select('*')
+        .single()
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return toCompetitor(result.data as Row)
+    },
+
+    async updateCompetitor(id, patch) {
+      const result = await client
+        .from('competitors')
+        .update({
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.website !== undefined ? { website: patch.website } : {}),
+          ...(patch.socials !== undefined ? { socials: patch.socials } : {}),
+          ...(patch.relationship !== undefined ? { relationship: patch.relationship } : {}),
+          ...(patch.notes !== undefined ? { notes: patch.notes } : {}),
+          ...(patch.approximate !== undefined ? { approximate: patch.approximate } : {}),
+        })
+        .eq('id', id)
+        .select('*')
+        .single()
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return toCompetitor(result.data as Row)
+    },
+
+    async setCompetitorAnalysis(id, analysis) {
+      const result = await client
+        .from('competitors')
+        .update({ analysis })
+        .eq('id', id)
+        .select('*')
+        .single()
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return toCompetitor(result.data as Row)
+    },
+
+    async deleteCompetitor(id) {
+      const result = await client.from('competitors').delete().eq('id', id)
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
     },
 
     async listDocuments(businessId) {
@@ -434,6 +542,9 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
           category: input.category,
           storage_path: path,
           note: input.note,
+          extracted_text: input.extractedText ?? '',
+          extraction_status: input.extractionStatus ?? 'none',
+          extraction_note: input.extractionNote ?? '',
           uploaded_by: currentUser.id,
         })
         .select('*')
@@ -451,6 +562,21 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
       }
       const result = await client.from('uploaded_documents').delete().eq('id', id)
       if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+    },
+
+    async setDocumentExtraction(id, extraction) {
+      const result = await client
+        .from('uploaded_documents')
+        .update({
+          extracted_text: extraction.extractedText,
+          extraction_status: extraction.status,
+          extraction_note: extraction.note,
+        })
+        .eq('id', id)
+        .select('*')
+        .single()
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return toDocument(result.data as Row)
     },
 
     async documentUrl(document) {

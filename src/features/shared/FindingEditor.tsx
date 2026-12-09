@@ -6,6 +6,7 @@ import type { FindingWrite } from '@/data/repository'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select, Textarea } from '@/components/ui/Field'
 import { Modal } from '@/components/ui/Modal'
+import { DocumentEvidencePicker } from './DocumentEvidencePicker'
 
 const empty: FindingWrite = {
   title: '',
@@ -29,6 +30,7 @@ export function FindingEditor({
   onClose,
   onSave,
   onDelete,
+  businessId,
 }: {
   open: boolean
   initial?: Finding | null
@@ -36,6 +38,8 @@ export function FindingEditor({
   onClose: () => void
   onSave: (values: FindingWrite) => Promise<void>
   onDelete?: () => Promise<void>
+  /** When set, evidence can be quoted straight from this business's uploaded documents. */
+  businessId?: string | null
 }) {
   const [values, setValues] = useState<FindingWrite>(
     initial
@@ -57,6 +61,7 @@ export function FindingEditor({
   )
   const [errors, setErrors] = useState<FieldErrors>({})
   const [busy, setBusy] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
 
   const set = <K extends keyof FindingWrite>(key: K, value: FindingWrite[K]) =>
     setValues((current) => ({ ...current, [key]: value }))
@@ -145,6 +150,14 @@ export function FindingEditor({
           <Field label="Supporting evidence" htmlFor="finding-evidence" required error={errors.evidence}>
             <Textarea id="finding-evidence" value={values.evidence} onChange={(e) => set('evidence', e.target.value)} invalid={!!errors.evidence} />
           </Field>
+          {businessId ? (
+            <div className="mt-1 flex items-center gap-2">
+              <Button type="button" size="sm" variant="secondary" onClick={() => setPickerOpen(true)}>
+                Quote from a document
+              </Button>
+              <span className="text-micro text-muted">Uses the text read from the files uploaded for this business.</span>
+            </div>
+          ) : null}
         </div>
         <div className="md:col-span-2">
           <Field label="Why does it matter?" htmlFor="finding-impact" required error={errors.impact}>
@@ -190,6 +203,20 @@ export function FindingEditor({
           </Field>
         </div>
       </div>
+      <DocumentEvidencePicker
+        open={pickerOpen}
+        businessId={businessId}
+        onClose={() => setPickerOpen(false)}
+        onPick={(excerpt, reference) => {
+          const existing = values.evidence.trim()
+          setValues((current) => ({
+            ...current,
+            evidence: existing ? `${existing}\n\n"${excerpt}"` : `"${excerpt}"`,
+            evidenceReference: reference,
+            evidenceSource: current.evidenceSource === 'missing' ? 'client_provided' : current.evidenceSource,
+          }))
+        }}
+      />
     </Modal>
   )
 }

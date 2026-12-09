@@ -22,6 +22,7 @@ const ClientAudits = lazy(() => import('@/features/client/ClientAudits').then((m
 const ClientAuditDetail = lazy(() => import('@/features/client/ClientAuditDetail').then((m) => ({ default: m.ClientAuditDetail })))
 const ClientRecommendations = lazy(() => import('@/features/client/ClientRecommendations').then((m) => ({ default: m.ClientRecommendations })))
 const ClientActionPlan = lazy(() => import('@/features/client/ClientActionPlan').then((m) => ({ default: m.ClientActionPlan })))
+const ClientCompetitors = lazy(() => import('@/features/client/ClientCompetitors').then((m) => ({ default: m.ClientCompetitors })))
 const ClientDocuments = lazy(() => import('@/features/client/ClientDocuments').then((m) => ({ default: m.ClientDocuments })))
 const ClientMessages = lazy(() => import('@/features/client/ClientMessages').then((m) => ({ default: m.ClientMessages })))
 const ClientReports = lazy(() => import('@/features/client/ClientReports').then((m) => ({ default: m.ClientReports })))
@@ -90,6 +91,7 @@ export default function App() {
                 <Route path="audits/:auditId" element={<ClientAuditDetail />} />
                 <Route path="recommendations" element={<ClientRecommendations />} />
                 <Route path="action-plan" element={<ClientActionPlan />} />
+                <Route path="competitors" element={<ClientCompetitors />} />
                 <Route path="documents" element={<ClientDocuments />} />
                 <Route path="messages" element={<ClientMessages />} />
                 <Route path="reports" element={<ClientReports />} />

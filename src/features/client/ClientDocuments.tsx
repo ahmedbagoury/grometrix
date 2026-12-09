@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, Trash2 } from 'lucide-react'
+import { Download, FileText, Trash2 } from 'lucide-react'
 import { useRepository } from '@/app/session'
 import { useAsync } from '@/lib/useAsync'
 import type { BusinessDocument, DocumentCategory } from '@/domain/types'
@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/Button'
 import { Field, Select, Textarea } from '@/components/ui/Field'
 import { FileUpload } from '@/components/ui/FileUpload'
 import { ConfirmDialog } from '@/components/ui/Modal'
+import { ExtractionBadge, DocumentTextModal } from '@/features/shared/DocumentText'
+import { useDocumentUpload } from '@/features/shared/useDocumentUpload'
 import { EmptyState, ErrorState, LoadingBlock } from '@/components/ui/States'
 import { useToast } from '@/components/ui/Toast'
 
@@ -20,6 +22,7 @@ export function ClientDocuments() {
   const [category, setCategory] = useState<DocumentCategory>('company_profile')
   const [note, setNote] = useState('')
   const [deleting, setDeleting] = useState<BusinessDocument | null>(null)
+  const [reading, setReading] = useState<BusinessDocument | null>(null)
   const [busy, setBusy] = useState(false)
 
   const state = useAsync(async () => {
@@ -28,6 +31,9 @@ export function ClientDocuments() {
     const documents = business ? await repo.listDocuments(business.id) : []
     return { business, documents }
   }, [repo])
+
+  // Declared before any early return so the hook order never changes.
+  const uploader = useDocumentUpload(state.data?.business?.id ?? null, () => state.reload())
 
   if (state.loading) return <LoadingBlock rows={4} />
   if (state.error) return <ErrorState message={state.error} onRetry={state.reload} />
@@ -45,10 +51,8 @@ export function ClientDocuments() {
   }
 
   const upload = async (file: File) => {
-    await repo.uploadDocument({ businessId: business.id, category, note, file })
+    await uploader.upload(file, category, note)
     setNote('')
-    toast.success('Document uploaded')
-    state.reload()
   }
 
   const open = async (document: BusinessDocument) => {
@@ -96,7 +100,12 @@ export function ClientDocuments() {
               <Textarea id="document-note" value={note} onChange={(event) => setNote(event.target.value)} className="min-h-10" />
             </Field>
           </div>
-          <FileUpload onUpload={upload} />
+          <FileUpload onUpload={upload} disabled={uploader.busy} />
+          {uploader.stage ? <p className="text-micro text-muted">{uploader.stage}…</p> : null}
+          <p className="text-micro text-muted">
+            Text inside the file is read in your browser and kept with the document, so your consultant can quote it as evidence.
+            Nothing is sent anywhere to do that.
+          </p>
         </CardBody>
       </Card>
 
@@ -114,9 +123,18 @@ export function ClientDocuments() {
                     {DOCUMENT_CATEGORY_LABELS[document.category]} · {formatBytes(document.byteSize)} · {formatDate(document.createdAt)}
                   </p>
                   {document.note ? <p className="text-micro text-muted">{document.note}</p> : null}
+                  {document.extractionNote && document.extractionStatus !== 'extracted' ? (
+                    <p className="text-micro text-muted">{document.extractionNote}</p>
+                  ) : null}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge tone="neutral">{document.mimeType.split('/')[1]?.toUpperCase() ?? 'FILE'}</Badge>
+                  <ExtractionBadge document={document} />
+                  {document.extractedText ? (
+                    <Button size="sm" variant="ghost" icon={<FileText size={14} aria-hidden />} onClick={() => setReading(document)}>
+                      Text
+                    </Button>
+                  ) : null}
                   <Button size="sm" variant="secondary" icon={<Download size={14} aria-hidden />} onClick={() => void open(document)}>
                     Open
                   </Button>
@@ -135,6 +153,8 @@ export function ClientDocuments() {
           </ul>
         )}
       </Card>
+
+      <DocumentTextModal document={reading} onClose={() => setReading(null)} />
 
       <ConfirmDialog
         open={!!deleting}

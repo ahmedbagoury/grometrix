@@ -10,31 +10,41 @@ import { DataTable, type Column } from '@/components/ui/Table'
 import { EmptyState, ErrorState, LoadingBlock } from '@/components/ui/States'
 import { useToast } from '@/components/ui/Toast'
 import { formatBytes, formatDate } from '@/domain/format'
-import type { ActionItem, Audit, BusinessDocument } from '@/domain/types'
+import type { ActionItem, Audit, BusinessDocument, DocumentCategory } from '@/domain/types'
 import { DOCUMENT_CATEGORY_LABELS } from '@/domain/constants'
+import { CompetitorPanel } from '@/features/shared/CompetitorPanel'
+import { ExtractionBadge, DocumentTextModal } from '@/features/shared/DocumentText'
+import { useDocumentUpload } from '@/features/shared/useDocumentUpload'
+import { FileUpload } from '@/components/ui/FileUpload'
+import { Field, Select } from '@/components/ui/Field'
 
 export function AdminBusinessDetail() {
   const { businessId = '' } = useParams()
   const repo = useRepository()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
+  const [reading, setReading] = useState<BusinessDocument | null>(null)
+  const [uploadCategory, setUploadCategory] = useState<DocumentCategory>('company_profile')
 
   const state = useAsync(async () => {
     const business = await repo.getBusiness(businessId)
     if (!business) throw new Error('Business not found')
-    const [client, audits, documents, actions] = await Promise.all([
+    const [client, audits, documents, actions, competitors] = await Promise.all([
       repo.getClient(business.clientId),
       repo.listAuditsByBusiness(businessId),
       repo.listDocuments(businessId),
       repo.listActionItems(businessId),
+      repo.listCompetitors(businessId),
     ])
-    return { business, client, audits, documents, actions }
+    return { business, client, audits, documents, actions, competitors }
   }, [businessId, repo])
+
+  const uploader = useDocumentUpload(state.data?.business?.id ?? null, () => state.reload())
 
   if (state.loading) return <LoadingBlock rows={5} />
   if (state.error) return <ErrorState message={state.error} onRetry={state.reload} />
   if (!state.data) return null
-  const { business, client, audits, documents, actions } = state.data
+  const { business, client, audits, documents, actions, competitors } = state.data
 
   const save = async (values: BusinessFormValues) => {
     setBusy(true)
@@ -66,6 +76,18 @@ export function AdminBusinessDetail() {
   const documentColumns: Column<BusinessDocument>[] = [
     { key: 'file', header: 'File', render: (doc) => <span className="font-medium text-ink">{doc.filename}</span> },
     { key: 'category', header: 'Category', render: (doc) => <span className="text-meta text-muted">{DOCUMENT_CATEGORY_LABELS[doc.category]}</span> },
+    {
+      key: 'text',
+      header: 'Text',
+      render: (doc) =>
+        doc.extractedText ? (
+          <button type="button" className="underline" onClick={() => setReading(doc)}>
+            <ExtractionBadge document={doc} />
+          </button>
+        ) : (
+          <ExtractionBadge document={doc} />
+        ),
+    },
     { key: 'size', header: 'Size', align: 'right', render: (doc) => <span className="tabular text-meta">{formatBytes(doc.byteSize)}</span> },
     { key: 'date', header: 'Uploaded', render: (doc) => <span className="text-meta text-muted">{formatDate(doc.createdAt)}</span> },
   ]
@@ -107,13 +129,36 @@ export function AdminBusinessDetail() {
           )}
         </Card>
         <Card>
-          <CardHeader title="Documents" description="Private uploads for this business." />
+          <CardHeader title="Documents" description="Private uploads, with the text inside each file kept alongside it." />
+          <CardBody className="border-b border-line">
+            <div className="flex flex-col gap-2">
+              <Field label="Upload as" htmlFor="admin-doc-category">
+                <Select
+                  id="admin-doc-category"
+                  value={uploadCategory}
+                  onChange={(event) => setUploadCategory(event.target.value as DocumentCategory)}
+                >
+                  {Object.entries(DOCUMENT_CATEGORY_LABELS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <FileUpload onUpload={async (file) => { await uploader.upload(file, uploadCategory, '') }} disabled={uploader.busy} />
+              {uploader.stage ? <p className="text-micro text-muted">{uploader.stage}…</p> : null}
+            </div>
+          </CardBody>
           {documents.length === 0 ? (
-            <EmptyState title="No documents" description="The client can upload files from their workspace." />
+            <EmptyState title="No documents" description="Upload one here, or the client can upload from their workspace." />
           ) : (
             <DataTable columns={documentColumns} rows={documents} rowKey={(doc) => doc.id} />
           )}
         </Card>
+      </div>
+
+      <div className="mt-6">
+        <CompetitorPanel business={business} competitors={competitors} onChanged={() => state.reload()} />
       </div>
 
       <Card className="mt-6">
@@ -124,6 +169,8 @@ export function AdminBusinessDetail() {
           <DataTable columns={actionColumns} rows={actions} rowKey={(item) => item.id} />
         )}
       </Card>
+
+      <DocumentTextModal document={reading} onClose={() => setReading(null)} />
 
       <div className="mt-6">
         <Card>

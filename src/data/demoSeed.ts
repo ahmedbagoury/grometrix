@@ -10,6 +10,7 @@ import type {
   BusinessDocument,
   Client,
   Comment,
+  Competitor,
   ConsultantNote,
   CriterionAssessment,
   Finding,
@@ -27,6 +28,7 @@ export interface DemoDatabase {
   users: AppUser[]
   clients: Client[]
   businesses: Business[]
+  competitors: Competitor[]
   documents: BusinessDocument[]
   audits: Audit[]
   versions: AuditVersion[]
@@ -39,8 +41,8 @@ export interface DemoDatabase {
   activity: ActivityEntry[]
 }
 
-export const DEMO_DB_VERSION = 1
-export const DEMO_STORAGE_KEY = 'grometrix.demo.v1'
+export const DEMO_DB_VERSION = 2
+export const DEMO_STORAGE_KEY = 'grometrix.demo.v2'
 
 const iso = (daysAgo: number, hour = 10): string => {
   const date = new Date()
@@ -120,7 +122,7 @@ const business1: Business = {
     'Northwind Analytics sells a subscription dashboard that helps mid-size logistics operators see fleet cost per route. Sold by a founder-led sales team to operations directors.',
   productsServices: 'Route cost analytics, fleet utilisation reporting, quarterly benchmark reports.',
   targetAudience: 'Operations directors at logistics companies with 50-500 vehicles in MENA.',
-  competitors: 'Two regional analytics vendors and in-house spreadsheet models.',
+  competitorCountEstimate: 5,
   goals: 'Reach 40 paying accounts within 12 months and cut churn below 2% monthly.',
   stage: 'growing',
   createdAt: iso(118),
@@ -144,7 +146,7 @@ const business2: Business = {
     'A residential interior design studio taking on 6-10 projects a year, mostly through Instagram and referrals, with a small furniture sourcing line.',
   productsServices: 'Full-home interior design, furnishing packages, single-room consultations.',
   targetAudience: 'Homeowners and new-apartment buyers in Alexandria and Cairo with a mid-to-high budget.',
-  competitors: '',
+  competitorCountEstimate: 4,
   goals: 'Fill the pipeline for the next two quarters and raise average project value by 20%.',
   stage: 'established',
   createdAt: iso(62),
@@ -167,7 +169,7 @@ const business3: Business = {
   description: 'A training arm selling short logistics operations courses. Early concept, no website yet.',
   productsServices: '',
   targetAudience: '',
-  competitors: '',
+  competitorCountEstimate: 0,
   goals: '',
   stage: 'early',
   createdAt: iso(21),
@@ -814,6 +816,10 @@ const documents: BusinessDocument[] = [
     category: 'campaign_report',
     storagePath: 'demo/cli-northwind/northwind-q3-campaign-report.pdf',
     note: 'Q3 paid campaign summary, provided by the client.',
+    extractedText:
+      'Q3 paid campaign summary\n\nSpend: EGP 148,000 across search and LinkedIn.\nLeads: 212, of which 31 booked a demo.\nCost per booked demo: EGP 4,774.\nBest performing: the ROI calculator landing page, 61 booked demos.\nWorst performing: display retargeting, 4 booked demos for EGP 21,000.\nNo campaign was measured past the booking step.',
+    extractionStatus: 'extracted',
+    extractionNote: '1 page read.',
     uploadedBy: 'usr-client-1',
     createdAt: iso(20),
   },
@@ -827,8 +833,84 @@ const documents: BusinessDocument[] = [
     category: 'financial',
     storagePath: 'demo/cli-northwind/northwind-revenue-export-oct.csv',
     note: 'Monthly revenue export used for the finance assessment.',
+    extractedText:
+      'month,revenue_egp,accounts,churned\n2026-07,412000,22,1\n2026-08,438500,24,2\n2026-09,441200,25,1\n2026-10,455900,27,2',
+    extractionStatus: 'extracted',
+    extractionNote: 'CSV rows read.',
     uploadedBy: 'usr-admin',
     createdAt: iso(12),
+  },
+]
+
+const competitors: Competitor[] = [
+  {
+    id: 'cmp-1',
+    businessId: business1.id,
+    clientId: client1.id,
+    name: 'RouteLedger',
+    website: 'https://routeledger.example',
+    socials: { instagram: '', facebook: '', linkedin: 'routeledger-example', x: 'routeledger', tiktok: '', other: '' },
+    relationship: 'direct',
+    notes: 'Sells to the same operations directors with a cheaper per-vehicle plan.',
+    analysis: {
+      positioning: 'Cheapest per-vehicle tracking, sold on price rather than insight.',
+      audience: 'Fleet managers at 20-100 vehicle operators.',
+      pricing: 'Published tiers from $2 per vehicle per month.',
+      strengths: 'Clear pricing page, fast self-serve signup.',
+      weaknesses: 'No benchmark reporting, no route-level cost model.',
+      channels: 'Search ads, LinkedIn, partner referrals.',
+      source: 'manual',
+      updatedAt: iso(11),
+    },
+    approximate: false,
+    createdAt: iso(30),
+    updatedAt: iso(11),
+  },
+  {
+    id: 'cmp-2',
+    businessId: business1.id,
+    clientId: client1.id,
+    name: 'MENA Fleet Insights',
+    website: 'https://menafleet.example',
+    socials: { instagram: '', facebook: '', linkedin: '', x: '', tiktok: '', other: '' },
+    relationship: 'indirect',
+    notes: 'Consultancy that hands over spreadsheets rather than a product.',
+    analysis: {
+      positioning: 'Advisory-led fleet reviews with a spreadsheet deliverable.',
+      audience: 'Enterprise logistics groups running 500+ vehicles.',
+      pricing: 'Quote only, project priced.',
+      strengths: 'Senior credibility and existing enterprise relationships.',
+      weaknesses: 'No live dashboard; every review is manual.',
+      channels: 'Direct sales, industry events.',
+      source: 'manual',
+      updatedAt: iso(11),
+    },
+    approximate: false,
+    createdAt: iso(30),
+    updatedAt: iso(11),
+  },
+  {
+    id: 'cmp-3',
+    businessId: business1.id,
+    clientId: client1.id,
+    name: 'In-house spreadsheets',
+    website: '',
+    socials: { instagram: '', facebook: '', linkedin: '', x: '', tiktok: '', other: '' },
+    relationship: 'adjacent',
+    notes: 'The real default: most prospects do this today.',
+    analysis: {
+      positioning: 'Free and already in place.',
+      audience: '',
+      pricing: '',
+      strengths: '',
+      weaknesses: '',
+      channels: '',
+      source: '',
+      updatedAt: '',
+    },
+    approximate: true,
+    createdAt: iso(30),
+    updatedAt: iso(30),
   },
 ]
 
@@ -958,6 +1040,7 @@ export function createDemoDatabase(): DemoDatabase {
     users: DEMO_USERS,
     clients: [client1, client2],
     businesses: [business1, business2, business3],
+    competitors,
     documents,
     audits: [audit1, audit2, audit3],
     versions: [version1, version2, versionCedar, versionAcademy],

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useRepository, useSession } from '@/app/session'
 import { useAsync } from '@/lib/useAsync'
 import { BusinessForm, type BusinessFormValues } from '@/features/shared/BusinessForm'
@@ -9,6 +10,8 @@ import { EmptyState, ErrorState, LoadingBlock } from '@/components/ui/States'
 import { useToast } from '@/components/ui/Toast'
 import { profileCompleteness } from '@/domain/scoring'
 import { ProgressBar } from '@/components/ui/Score'
+import { competitorSummary } from '@/domain/competitors'
+import type { Competitor } from '@/domain/types'
 
 export function ClientProfile() {
   const repo = useRepository()
@@ -19,15 +22,17 @@ export function ClientProfile() {
 
   const state = useAsync(async () => {
     const businesses = await repo.listBusinesses()
+    const business = businesses[0] ?? null
     const client = user?.clientId ? await repo.getClient(user.clientId) : null
-    return { business: businesses[0] ?? null, client }
+    const competitors: Competitor[] = business ? await repo.listCompetitors(business.id) : []
+    return { business, client, competitors }
   }, [repo, user?.clientId])
 
   const [contact, setContact] = useState({ contactEmail: '', contactPhone: '' })
 
   if (state.loading) return <LoadingBlock rows={5} />
   if (state.error) return <ErrorState message={state.error} onRetry={state.reload} />
-  const { business, client } = state.data ?? { business: null, client: null }
+  const { business, client, competitors } = state.data ?? { business: null, client: null, competitors: [] }
 
   if (!business) {
     return (
@@ -94,7 +99,25 @@ export function ClientProfile() {
         </CardBody>
       </Card>
 
-      <BusinessForm initial={business} submitting={busy} onSubmit={save} submitLabel="Save business information" />
+      <Card className="mb-6">
+        <CardHeader
+          title="Competitors"
+          description="Maintained by your consultant, so it stays current without you chasing it."
+          action={
+            <Link to="/workspace/competitors" className="text-meta text-ink underline">
+              View the set
+            </Link>
+          }
+        />
+        <CardBody>
+          <p className="text-meta text-ink">{competitorSummary(business, competitors)}</p>
+          <p className="mt-1 text-micro text-muted">
+            Your consultant records each competitor's website, social profiles and analysis, and keeps the market estimate up to date.
+          </p>
+        </CardBody>
+      </Card>
+
+      <BusinessForm initial={business} submitting={busy} onSubmit={save} submitLabel="Save business information" role="client" />
 
       {client ? (
         <Card className="mt-6">

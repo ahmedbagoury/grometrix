@@ -11,6 +11,7 @@ import type {
   Client,
   Comment,
   CommentEntity,
+  Competitor,
   ConsultantNote,
   CriterionAssessment,
   Finding,
@@ -20,6 +21,7 @@ import type {
   WorkspaceMetrics,
 } from '@/domain/types'
 import {
+  DEMO_DB_VERSION,
   DEMO_STORAGE_KEY,
   createDemoDatabase,
   type DemoDatabase,
@@ -33,6 +35,7 @@ import {
   type BusinessWrite,
   type ClientWrite,
   type CommentWrite,
+  type CompetitorWrite,
   type DocumentWrite,
   type FindingWrite,
   type NoteWrite,
@@ -52,7 +55,9 @@ function loadDatabase(): DemoDatabase {
     const raw = localStorage.getItem(DEMO_STORAGE_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as DemoDatabase
-      if (parsed && parsed.version === 1 && Array.isArray(parsed.clients)) return parsed
+      if (parsed && parsed.version === DEMO_DB_VERSION && Array.isArray(parsed.clients) && Array.isArray(parsed.competitors)) {
+        return parsed
+      }
     }
   } catch {
     // Corrupt demo data is replaced with a fresh seed rather than breaking the app.
@@ -299,6 +304,96 @@ export function createLocalRepository(currentUser: AppUser): Repository {
       return updated
     },
 
+    async listCompetitors(businessId: string): Promise<Competitor[]> {
+      const business = db.businesses.find((b) => b.id === businessId)
+      assertBusinessAccess(business)
+      return db.competitors
+        .filter((c) => c.businessId === businessId)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    },
+
+    async createCompetitor(input: CompetitorWrite): Promise<Competitor> {
+      requireAdmin()
+      const business = db.businesses.find((b) => b.id === input.businessId)
+      assertBusinessAccess(business)
+      const stamp = now()
+      const competitor: Competitor = {
+        id: newId('cmp'),
+        businessId: input.businessId,
+        clientId: business!.clientId,
+        name: input.name,
+        website: input.website,
+        socials: input.socials,
+        relationship: input.relationship,
+        notes: input.notes,
+        analysis: {
+          positioning: '',
+          audience: '',
+          pricing: '',
+          strengths: '',
+          weaknesses: '',
+          channels: '',
+          source: '',
+          updatedAt: '',
+        },
+        approximate: input.approximate,
+        createdAt: stamp,
+        updatedAt: stamp,
+      }
+      db.competitors.push(competitor)
+      log({
+        action: 'competitor.created',
+        entityType: 'competitor',
+        entityId: competitor.id,
+        summary: `Added competitor ${competitor.name} for ${business!.name}.`,
+        clientId: competitor.clientId,
+      })
+      persist()
+      return competitor
+    },
+
+    async updateCompetitor(id: string, patch: Partial<CompetitorWrite>): Promise<Competitor> {
+      requireAdmin()
+      const existing = db.competitors.find((c) => c.id === id)
+      if (!existing) throw new RepositoryError('Competitor not found.', 'not_found')
+      const updated: Competitor = { ...existing, ...patch, businessId: existing.businessId, updatedAt: now() }
+      db.competitors = db.competitors.map((c) => (c.id === id ? updated : c))
+      persist()
+      return updated
+    },
+
+    async setCompetitorAnalysis(id: string, analysis: Competitor['analysis']): Promise<Competitor> {
+      requireAdmin()
+      const existing = db.competitors.find((c) => c.id === id)
+      if (!existing) throw new RepositoryError('Competitor not found.', 'not_found')
+      const updated: Competitor = { ...existing, analysis: { ...analysis, updatedAt: now() }, updatedAt: now() }
+      db.competitors = db.competitors.map((c) => (c.id === id ? updated : c))
+      log({
+        action: 'competitor.analysed',
+        entityType: 'competitor',
+        entityId: id,
+        summary: `Updated the analysis for ${existing.name}.`,
+        clientId: existing.clientId,
+      })
+      persist()
+      return updated
+    },
+
+    async deleteCompetitor(id: string): Promise<void> {
+      requireAdmin()
+      const existing = db.competitors.find((c) => c.id === id)
+      if (!existing) throw new RepositoryError('Competitor not found.', 'not_found')
+      db.competitors = db.competitors.filter((c) => c.id !== id)
+      log({
+        action: 'competitor.deleted',
+        entityType: 'competitor',
+        entityId: id,
+        summary: `Removed competitor ${existing.name}.`,
+        clientId: existing.clientId,
+      })
+      persist()
+    },
+
     async listDocuments(businessId: string): Promise<BusinessDocument[]> {
       const business = db.businesses.find((b) => b.id === businessId)
       assertBusinessAccess(business)
@@ -331,6 +426,9 @@ export function createLocalRepository(currentUser: AppUser): Repository {
         category: input.category,
         storagePath,
         note: input.note,
+        extractedText: input.extractedText ?? '',
+        extractionStatus: input.extractionStatus ?? 'none',
+        extractionNote: input.extractionNote ?? '',
         uploadedBy: currentUser.id,
         createdAt: stamp,
         demoDataUrl,
@@ -360,6 +458,24 @@ export function createLocalRepository(currentUser: AppUser): Repository {
         clientId: document.clientId,
       })
       persist()
+    },
+
+    async setDocumentExtraction(
+      id: string,
+      extraction: { extractedText: string; status: BusinessDocument['extractionStatus']; note: string },
+    ): Promise<BusinessDocument> {
+      const existing = db.documents.find((d) => d.id === id)
+      if (!existing) throw new RepositoryError('Document not found.', 'not_found')
+      assertClientAccess(existing.clientId)
+      const updated: BusinessDocument = {
+        ...existing,
+        extractedText: extraction.extractedText,
+        extractionStatus: extraction.status,
+        extractionNote: extraction.note,
+      }
+      db.documents = db.documents.map((d) => (d.id === id ? updated : d))
+      persist()
+      return updated
     },
 
     async documentUrl(document: BusinessDocument): Promise<string | null> {

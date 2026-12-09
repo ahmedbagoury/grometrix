@@ -4,6 +4,10 @@ Audit and consulting platform. Phase 1 covers the consultant workspace and the c
 clients, businesses, versioned audits, a structured finding library, scored assessments,
 action plans, documents, comments and PDF/Excel reports.
 
+Increment 2 adds the consultant-maintained competitor set (website, social profiles, per-competitor
+analysis and a comparison against the client's own business), audience suggestions on the profile,
+and document text extraction, so an uploaded profile or report becomes citable evidence.
+
 - Frontend: React 19, TypeScript, Vite, Tailwind. Hash routing, so it works on GitHub Pages.
 - Backend: Supabase (Postgres, Auth, Storage, Edge Functions) with Row Level Security on every table.
 - Reports: generated in the browser (jsPDF and ExcelJS), no server round trip.
@@ -38,3 +42,4 @@ See `docs/SETUP.md`.
 - `docs/ACCEPTANCE.md` - the Phase 1 acceptance walkthrough.
 - `docs/SETUP.md` - Supabase project, keys, migrations, edge function, GitHub Pages.
 - `docs/PHASE2.md` - what Phase 1 deliberately leaves out, and what each Phase 2 item needs.
+- `docs/INCREMENT2.md` - the competitor set, audience help and document text: what is built, and what waits for the analysis key.

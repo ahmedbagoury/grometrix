@@ -6,16 +6,31 @@
 // until ANALYSIS_MODEL_URL and ANALYSIS_MODEL_KEY are set as function secrets it
 // answers 501 with a clear message, and the app falls back to manual analysis.
 //
-// Contract: POST { business, categories, notes, documents } and return
-// { findings: Finding[] }. Every finding must carry an evidence source; the
-// client validates the response again and nothing is stored without review.
+// Contract: POST { business, categories, notes, documents, competitors } and return
+// { findings: Finding[] }. Every finding must carry an evidence source; the client
+// validates the response again and nothing is stored without review.
+// POST { mode: 'competitors', business, competitors, documents } returns
+// { analyses: [{ id, analysis }] } in the same shape the competitor editor saves.
 
 interface AnalysisRequest {
+  /** Absent or 'findings' proposes findings; 'competitors' analyses a competitor set. */
+  mode?: 'findings' | 'competitors'
   business?: Record<string, string>
   categories?: string[]
   notes?: string
-  documents?: { filename?: string; category?: string; note?: string }[]
+  /** Uploaded files, with the text extracted from each in the browser. */
+  documents?: { filename?: string; category?: string; note?: string; excerpt?: string }[]
+  competitors?: {
+    id?: string
+    name?: string
+    website?: string
+    socials?: Record<string, string>
+    relationship?: string
+    notes?: string
+  }[]
 }
+
+const ANALYSIS_FIELDS = ['positioning', 'audience', 'pricing', 'strengths', 'weaknesses', 'channels'] as const
 
 const CATEGORIES = [
   'brand',
@@ -80,6 +95,37 @@ function sanitise(raw: unknown): { findings: unknown[]; rejected: { index: numbe
   return { findings, rejected }
 }
 
+/** Competitor analyses: one object per competitor id, with the same six fields the UI shows. */
+function sanitiseCompetitors(
+  raw: unknown,
+  known: Set<string>,
+): { analyses: unknown[]; rejected: { id: string; reason: string }[] } {
+  const rejected: { id: string; reason: string }[] = []
+  const list = Array.isArray((raw as { analyses?: unknown[] })?.analyses) ? (raw as { analyses: unknown[] }).analyses : []
+  const analyses: unknown[] = []
+  for (const item of list) {
+    const entry = item as { id?: unknown; analysis?: Record<string, unknown> }
+    const id = typeof entry.id === 'string' ? entry.id : ''
+    if (!id || !known.has(id)) {
+      rejected.push({ id, reason: 'unknown competitor id' })
+      continue
+    }
+    const analysis: Record<string, string> = {}
+    let filled = 0
+    for (const key of ANALYSIS_FIELDS) {
+      const value = entry.analysis?.[key]
+      analysis[key] = typeof value === 'string' ? value.trim() : ''
+      if (analysis[key]) filled += 1
+    }
+    if (filled === 0) {
+      rejected.push({ id, reason: 'every field was empty' })
+      continue
+    }
+    analyses.push({ id, analysis })
+  }
+  return { analyses, rejected }
+}
+
 Deno.serve(async (request: Request): Promise<Response> => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
@@ -106,6 +152,31 @@ Deno.serve(async (request: Request): Promise<Response> => {
     )
   }
 
+  if (body.mode === 'competitors') {
+    const known = new Set((body.competitors ?? []).map((competitor) => competitor.id ?? '').filter(Boolean))
+    const competitorPrompt = [
+      'You analyse competitors for a small business. Return JSON: {"analyses":[{"id","analysis":{"positioning","audience","pricing","strengths","weaknesses","channels"}}]}.',
+      'Use only what is visible in the record or the supplied documents. Leave a field empty when the input does not establish it; never guess a price, a metric or a claim.',
+      `Business: ${JSON.stringify(body.business)}`,
+      `Competitors: ${JSON.stringify(body.competitors ?? [])}`,
+      `Documents: ${JSON.stringify(body.documents ?? [])}`,
+    ].join('\n')
+
+    try {
+      const upstream = await fetch(modelUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${modelKey}` },
+        body: JSON.stringify({ prompt: competitorPrompt, response_format: { type: 'json_object' } }),
+      })
+      if (!upstream.ok) return json({ error: `Model call failed with ${upstream.status}.` }, 502)
+      const payload = await upstream.json()
+      const raw = typeof payload === 'string' ? payload : (payload.analyses ? payload : payload.output ?? payload)
+      return json(sanitiseCompetitors(raw, known))
+    } catch (error) {
+      return json({ error: `Model call failed: ${(error as Error).message}` }, 502)
+    }
+  }
+
   const prompt = [
     'You audit small businesses. Return JSON: {"findings":[{"title","category","problem","evidence","evidenceSource","evidenceReference","impact","recommendation","priority","effort","expectedImpact","service"}]}.',
     `Allowed categories: ${CATEGORIES.join(', ')}.`,
@@ -115,6 +186,7 @@ Deno.serve(async (request: Request): Promise<Response> => {
     `Categories in scope: ${JSON.stringify(body.categories ?? [])}`,
     `Consultant notes: ${body.notes ?? ''}`,
     `Documents: ${JSON.stringify(body.documents ?? [])}`,
+    `Competitor records: ${JSON.stringify(body.competitors ?? [])}`,
   ].join('\n')
 
   try {

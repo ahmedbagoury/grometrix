@@ -253,7 +253,8 @@ export const PROFILE_FIELDS = [
   'description',
   'productsServices',
   'targetAudience',
-  'competitors',
+  // Numeric: counts when the consultant has estimated the market size.
+  'competitorCountEstimate',
   'goals',
   'stage',
 ] as const

@@ -5,6 +5,7 @@ import { validateBusiness, type FieldErrors } from '@/domain/validation'
 import { Button } from '@/components/ui/Button'
 import { Field, Input, Select, Textarea } from '@/components/ui/Field'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { AudienceField } from './AudienceField'
 
 export type BusinessFormValues = Omit<Business, 'id' | 'createdAt' | 'updatedAt'>
 
@@ -24,7 +25,7 @@ export function emptyBusiness(clientId: string): BusinessFormValues {
     description: '',
     productsServices: '',
     targetAudience: '',
-    competitors: '',
+    competitorCountEstimate: 0,
     goals: '',
     stage: '',
   }
@@ -36,12 +37,18 @@ export function BusinessForm({
   submitting,
   submitLabel = 'Save business',
   onCancel,
+  role = 'admin',
 }: {
   initial: BusinessFormValues
   onSubmit: (values: BusinessFormValues) => Promise<void>
   submitting: boolean
   submitLabel?: string
   onCancel?: () => void
+  /**
+   * The client edits their own profile, but the competitor set and the market
+   * estimate belong to the consultant, so they are not inputs on the client side.
+   */
+  role?: 'admin' | 'client'
 }) {
   const [values, setValues] = useState<BusinessFormValues>(initial)
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -101,12 +108,29 @@ export function BusinessForm({
               <Textarea id="description" value={values.description} onChange={(e) => set('description', e.target.value)} invalid={!!errors.description} />
             </Field>
           </div>
-          <Field label="Target audience" htmlFor="targetAudience" required error={errors.targetAudience}>
-            <Textarea id="targetAudience" value={values.targetAudience} onChange={(e) => set('targetAudience', e.target.value)} invalid={!!errors.targetAudience} />
-          </Field>
-          <Field label="Main competitors" htmlFor="competitors">
-            <Textarea id="competitors" value={values.competitors} onChange={(e) => set('competitors', e.target.value)} />
-          </Field>
+          <div className="md:col-span-2">
+            <AudienceField
+              value={values.targetAudience}
+              onChange={(next) => set('targetAudience', next)}
+              business={values}
+              error={errors.targetAudience}
+            />
+          </div>
+          {role === 'admin' ? (
+            <Field
+              label="Approximate known competitors"
+              htmlFor="competitorCountEstimate"
+              hint="How many competitors exist in this market. The competitor set itself is maintained on the business page."
+            >
+              <Input
+                id="competitorCountEstimate"
+                type="number"
+                min={0}
+                value={values.competitorCountEstimate}
+                onChange={(e) => set('competitorCountEstimate', Math.max(0, Math.round(Number(e.target.value) || 0)))}
+              />
+            </Field>
+          ) : null}
           <div className="md:col-span-2">
             <Field label="Business goals" htmlFor="goals" required error={errors.goals}>
               <Textarea id="goals" value={values.goals} onChange={(e) => set('goals', e.target.value)} invalid={!!errors.goals} />

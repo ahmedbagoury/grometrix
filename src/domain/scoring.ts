@@ -28,7 +28,11 @@ export function profileCompleteness(business: Business | null | undefined): numb
   let filled = 0
   for (const field of PROFILE_FIELDS) {
     const value = business[field as keyof Business]
-    if (typeof value === 'string' && value.trim().length > 0) filled += 1
+    if (typeof value === 'number') {
+      if (value > 0) filled += 1
+    } else if (typeof value === 'string' && value.trim().length > 0) {
+      filled += 1
+    }
   }
   return Math.round((filled / PROFILE_FIELDS.length) * 100)
 }
