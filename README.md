@@ -37,3 +37,4 @@ See `docs/SETUP.md`.
 - `docs/SCORING.md` - how the three indicators are computed, and why missing data never counts as a fail.
 - `docs/ACCEPTANCE.md` - the Phase 1 acceptance walkthrough.
 - `docs/SETUP.md` - Supabase project, keys, migrations, edge function, GitHub Pages.
+- `docs/PHASE2.md` - what Phase 1 deliberately leaves out, and what each Phase 2 item needs.
