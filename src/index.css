@@ -154,7 +154,8 @@
   /* A finding's text-and-screenshot grid becomes plain blocks on paper: a
      grid is treated as one piece by the page splitter, which is what left a
      half-empty page in the middle of the report. */
-  .report-print-shell article .grid {
+  .report-print-shell article .grid,
+  .report-print-shell .grid {
     display: block !important;
   }
 
