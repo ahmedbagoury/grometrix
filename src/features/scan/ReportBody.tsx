@@ -248,7 +248,7 @@ export function ReportBody({ report }: { report: ScanReport }) {
               </ol>
             </div>
           ) : null}
-          <p className="text-micro text-muted">{modelSummary(report)}</p>
+          <p className="whitespace-nowrap text-micro text-muted">{modelSummary(report)}</p>
         </CardBody>
       </Card>
 
