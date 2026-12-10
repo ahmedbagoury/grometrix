@@ -310,7 +310,7 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
     unreadPageFor(check) ? 'unknown' : check.state
   const clientDetail = (check: ScanCheck): string => {
     const page = unreadPageFor(check)
-    return page ? unreadCheckLine(page) : check.detail
+    return page ? 'The page was not read.' : check.detail
   }
   const ids: string[] = []
   const labels = new Map<string, string>()
@@ -430,7 +430,7 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                             rel="noreferrer"
                             className="mt-0.5 block text-micro text-muted underline decoration-line underline-offset-2 hover:text-ink"
                           >
-                            {evidenceLabel(client.evidenceUrl)}
+                            <EvidenceLabel url={client.evidenceUrl} />
                           </a>
                         ) : null}
                       </>
@@ -455,7 +455,7 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                                 rel="noreferrer"
                                 className="mt-0.5 block text-micro text-muted underline decoration-line underline-offset-2 hover:text-ink"
                               >
-                                {evidenceLabel(found.evidenceUrl)}
+                                <EvidenceLabel url={found.evidenceUrl} />
                               </a>
                             ) : null}
                           </>
@@ -771,10 +771,23 @@ function readOutcome(page: ScanPage): { read: boolean; line: string } {
   return { read, line: page.error ? `not read: ${page.error}` : 'not read: no response' }
 }
 
-/** One line for a check whose page the scan never read. */
-function unreadCheckLine(page: ScanPage): string {
-  const line = readOutcome(page).line
-  return `Nothing on this page was checked. ${line.charAt(0).toUpperCase()}${line.slice(1)}.`
+/** The domain alone, for a printed table cell that has no room for a path. */
+function printHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return evidenceLabel(url)
+  }
+}
+
+/** The page a cell was judged on: the full address on screen, the domain on paper. */
+function EvidenceLabel({ url }: { url: string }) {
+  return (
+    <>
+      <span className="print:hidden">{evidenceLabel(url)}</span>
+      <span className="hidden print:inline">{printHost(url)}</span>
+    </>
+  )
 }
 
 function notReadPages(report: ScanReport): ScanPage[] {
@@ -1231,7 +1244,7 @@ export function ReportBody({
                     </span>
                   </div>
                   <p className="mt-1 max-w-[62rem] text-micro text-muted">
-                    {unread ? unreadCheckLine(page!) : check.detail}
+                    {unread ? 'The page was not read (see Limitations below).' : check.detail}
                   </p>
                   {check.evidenceUrl ? (
                     <a
@@ -1293,4 +1306,4 @@ export function ReportBody({
       </div>
     </div>
   )
-                }
+}
