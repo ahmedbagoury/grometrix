@@ -218,7 +218,10 @@ export function mergeDuplicates(findings: Finding[]): Finding[] {
  */
 export function everyFinding(report: ScanReport): { findings: Finding[]; limits: Finding[] } {
   const all = [...report.buyerView.map(readBuyerPoint), ...report.gaps.map(readGap)]
-  return { findings: all.filter((finding) => !finding.limit), limits: all.filter((finding) => finding.limit) }
+  // A finding has to name a problem and a fix. An entry that only repeats what a
+  // page says is an observation, and it is not counted as a finding.
+  const real = all.filter((finding) => !finding.limit && finding.closes.trim().length > 0)
+  return { findings: real, limits: all.filter((finding) => finding.limit) }
 }
 
 /** Near-identical findings, so each can name the other's evidence and stay its own finding. */
