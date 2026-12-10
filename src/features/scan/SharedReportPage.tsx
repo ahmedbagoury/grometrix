@@ -70,6 +70,8 @@ export function SharedReportPage() {
   const [scan, setScan] = useState<SharedScan | null>(null)
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
+  const [makingPdf, setMakingPdf] = useState(false)
+  const [pdfError, setPdfError] = useState(false)
 
   const client = useMemo(() => {
     const config = readConfig()
@@ -125,6 +127,20 @@ export function SharedReportPage() {
   const report = scan.report
   const counts = scanCounts(report)
 
+  const download = async () => {
+    setMakingPdf(true)
+    setPdfError(false)
+    try {
+      const { buildReportPdf, downloadBlob, pdfFileName } = await import('./reportPdf')
+      const blob = await buildReportPdf(scan)
+      downloadBlob(blob, pdfFileName(scan.businessName))
+    } catch {
+      setPdfError(true)
+    } finally {
+      setMakingPdf(false)
+    }
+  }
+
   return (
     <div className="mx-auto max-w-3xl px-6 py-10 print:max-w-none print:px-0">
       <header className="mb-6">
@@ -135,10 +151,18 @@ export function SharedReportPage() {
           {new Date(scan.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.
         </p>
         <div className="mt-4 print:hidden">
-          <Button variant="secondary" size="sm" icon={<Download size={14} aria-hidden />} onClick={() => window.print()}>
-            Download as PDF
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<Download size={14} aria-hidden />}
+            disabled={makingPdf}
+            onClick={() => void download()}
+          >
+            {makingPdf ? 'Building the PDF…' : 'Download the report (PDF)'}
           </Button>
-          <p className="mt-2 text-micro text-muted">Opens your browser's print dialog. Choose "Save as PDF" to keep a copy.</p>
+          <p className="mt-2 text-micro text-muted">
+            {pdfError ? 'The PDF could not be built. Use your browser\'s print dialog instead.' : 'A file with these sections and screenshots.'}
+          </p>
         </div>
       </header>
 
