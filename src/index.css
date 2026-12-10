@@ -111,17 +111,19 @@
   }
 
   .print-furniture-foot {
-    bottom: 0;
-    padding-top: 2mm;
-    border-top: 0.4pt solid var(--color-line);
+    display: none !important;
   }
 
+  /* Clear of the running head and foot: they sit at the page edge, so the
+     content has to start below them or the first line prints underneath. */
+  /* Clear of the running head, which sits at the top of the printed page. */
   .report-page {
-    padding: 4mm 0 0;
+    padding: 9mm 0 0 !important;
   }
 
-  /* A card, a finding or a screenshot is never sliced across two pages. */
-  .rounded-card,
+  /* A finding, a screenshot or a list item is never sliced across two pages.
+     Cards are not on this list on purpose: a long card pushed whole to the
+     next page leaves half a page blank, which reads as a broken file. */
   .report-block,
   figure,
   li {
