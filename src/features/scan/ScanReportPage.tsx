@@ -180,7 +180,9 @@ export function ScanReportPage() {
       />
 
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        <Badge tone={report.model.used ? 'info' : 'neutral'}>{report.model.used ? 'Written reading' : 'Mechanical checks'}</Badge>
+        <Badge tone={report.model.used ? 'info' : 'critical'}>
+          {report.model.used ? 'Written reading' : 'Incomplete · written reading failed'}
+        </Badge>
         <span className="text-micro text-muted">
           {counts.pages} pages read · {counts.failing} broken · {counts.passing} fine · {counts.unknown} not known
         </span>
@@ -219,7 +221,10 @@ export function ScanReportPage() {
         </CardBody>
       </Card>
 
-      <ReportBody report={report} />
+      <ReportBody
+        report={report}
+        onRetry={() => navigate(`/scan?url=${encodeURIComponent(report.finalUrl || report.url)}`)}
+      />
     </div>
   )
 }
