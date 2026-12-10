@@ -235,7 +235,9 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
             ? ` Prices are written in ${[...currencies][0]}.`
             : ''}
       </p>
-      <div className="mt-4 overflow-x-auto">
+      {/* A table needs width. On a phone it is read as one block per business, in
+          the same order, with the same cells: no sideways scrolling. */}
+      <div className="mt-4 hidden md:block overflow-x-auto">
         <table className="w-full min-w-[46rem] border-collapse text-meta">
           <thead>
             <tr className="border-b border-line text-left align-bottom">
@@ -300,6 +302,42 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
             })}
           </tbody>
         </table>
+      </div>
+      <div className="mt-4 md:hidden">
+        {competitors.map((competitor) => (
+          <div key={competitor.url} className="border-t border-line py-4 first:border-t-0 first:pt-0">
+            <p className="text-meta font-medium text-ink">{competitor.businessName}</p>
+            <p className="text-micro text-muted">
+              {evidenceLabel(competitor.finalUrl)} · read {readDate(competitor.readAt)}
+            </p>
+            {competitor.reason ? <p className="mt-1 text-micro text-muted">{competitor.reason}</p> : null}
+            <dl className="mt-3 space-y-2">
+              {ids.map((id) => {
+                const found = competitor.checks.find((check) => check.id === id)
+                return (
+                  <div key={id}>
+                    <dt className="text-micro text-muted">{labels.get(id) ?? id}</dt>
+                    <dd className="text-meta text-ink">
+                      {!competitor.reached ? (
+                        <span className="text-muted">The site did not answer, so nothing was read.</span>
+                      ) : found ? (
+                        <>
+                          <span className="font-medium">{stateWord[found.state]}</span>
+                          <span className="block text-micro text-muted">{found.detail}</span>
+                          {found.evidenceUrl ? (
+                            <span className="block text-micro text-muted">{evidenceLabel(found.evidenceUrl)}</span>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span className="text-muted">Not measured on this site.</span>
+                      )}
+                    </dd>
+                  </div>
+                )
+              })}
+            </dl>
+          </div>
+        ))}
       </div>
     </div>
   )
