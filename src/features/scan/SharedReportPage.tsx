@@ -148,18 +148,19 @@ export function SharedReportPage() {
             <td>
       <ReportIdentity name={scan.businessName} report={report} revision={scan.revision ?? null} tools={
         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          {/* The section link belongs with the other thing you can do to the
+          {/* The report URL belongs with the other thing you can do to the
               report, and on the dark header it needs a blue that carries on
-              near-black rather than the light-surface blue. The label drops to
-              the icon alone on a phone so it never crowds Download PDF. */}
+              near-black rather than the light-surface blue. The label stays at
+              every width, kept on one line, and wraps below the button only if
+              the two ever stop fitting side by side. */}
           <button
             type="button"
             onClick={() => void copySectionLink()}
-            aria-label={copyState === 'copied' ? 'Section link copied' : 'Copy a link to this section'}
+            aria-label={copyState === 'copied' ? 'Report URL copied' : 'Copy the report URL'}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-btn px-1.5 text-[13px] font-medium text-[#93C5FD] underline-offset-4 transition-colors duration-150 hover:text-white hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD]"
           >
             {copyState === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-            <span className="hidden sm:inline">{copyState === 'copied' ? 'Link copied' : 'Copy section link'}</span>
+            <span className="whitespace-nowrap">{copyState === 'copied' ? 'Copied' : 'Copy report URL'}</span>
           </button>
           <Button variant="secondary" size="sm" icon={<Download size={14} aria-hidden />} disabled={makingPdf} onClick={() => void download()}>
             {makingPdf ? 'Building PDF…' : 'Download PDF'}
