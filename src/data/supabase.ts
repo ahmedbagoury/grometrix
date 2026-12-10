@@ -634,15 +634,14 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
       if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
     },
 
-    async shareScan(id, slug) {
-      const result = await client
-        .from('site_scans')
-        .update({ share_slug: slug, shared_at: new Date().toISOString(), revoked_at: null })
-        .eq('id', id)
-        .select('*')
-        .single()
+    async shareScan(id) {
+      // The slug and its 128-bit token are generated inside the database, so a
+      // link cannot be guessed from the company name alone.
+      const result = await client.rpc('create_scan_share', { scan_id: id })
       if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
-      return toSiteScan(result.data as Row)
+      const slug = typeof result.data === 'string' ? result.data : ''
+      if (!slug) throw new RepositoryError('The link was not created.', 'unavailable')
+      return slug
     },
 
     async revokeScanShare(id) {
@@ -659,7 +658,6 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
       const row = Array.isArray(result.data) ? (result.data[0] as Row | undefined) : undefined
       if (!row) return null
       return {
-        id: str(row.id),
         url: str(row.url),
         businessName: str(row.business_name),
         report: (row.report as ScanReport) ?? ({} as ScanReport),

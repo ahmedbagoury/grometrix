@@ -96,23 +96,12 @@ export interface SiteScan {
 
 /** What a client sees behind a share link: the report and nothing else. */
 export interface SharedScan {
-  id: string
+  /** Not sent to the public page: a client link carries no scan id. */
+  id?: string
   url: string
   businessName: string
   report: ScanReport
   createdAt: string
-}
-
-/** A readable slug from the business name plus a short random suffix. */
-export function makeShareSlug(businessName: string): string {
-  const base = businessName
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-  const suffix = Math.random().toString(36).replace(/[^a-z0-9]/g, '').slice(0, 4).padEnd(4, '0')
-  return `${base || 'report'}-${suffix}`
 }
 
 export interface SiteScanWrite {

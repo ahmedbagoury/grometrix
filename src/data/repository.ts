@@ -163,7 +163,8 @@ export interface Repository {
   getScan(id: string): Promise<SiteScan | null>
   createScan(input: SiteScanWrite): Promise<SiteScan>
   deleteScan(id: string): Promise<void>
-  shareScan(id: string, slug: string): Promise<SiteScan>
+  /** The token is minted by the database, never in the browser. */
+  shareScan(id: string): Promise<string>
   revokeScanShare(id: string): Promise<void>
   /** Public read behind a share link: one row, by exact slug, or null. */
   getSharedScan(slug: string): Promise<SharedScan | null>

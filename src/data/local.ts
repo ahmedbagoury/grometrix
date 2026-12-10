@@ -515,12 +515,22 @@ export function createLocalRepository(currentUser: AppUser): Repository {
       if (index >= 0) demoScans.splice(index, 1)
     },
 
-    async shareScan(id: string, slug: string): Promise<SiteScan> {
+    async shareScan(id: string): Promise<string> {
       const scan = demoScans.find((item) => item.id === id)
       if (!scan) throw new RepositoryError('That report no longer exists.', 'not_found')
+      const base =
+        scan.businessName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 40) || 'report'
+      const bytes = new Uint8Array(16)
+      crypto.getRandomValues(bytes)
+      const token = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+      const slug = `${base}-${token}`
       scan.shareSlug = slug
       scan.revokedAt = null
-      return scan
+      return slug
     },
 
     async revokeScanShare(id: string): Promise<void> {

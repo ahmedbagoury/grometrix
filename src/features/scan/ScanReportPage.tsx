@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader, PageHeader } from '@/components/ui/Card'
 import { LoadingBlock } from '@/components/ui/States'
 import { useToast } from '@/components/ui/Toast'
-import { evidenceLabel, isUnknown, makeShareSlug, scanCounts, type ScanReport, type SiteScan } from '@/domain/scan'
+import { evidenceLabel, isUnknown, scanCounts, type ScanReport, type SiteScan } from '@/domain/scan'
 
 /**
  * The report page: the Tova structure, in the app.
@@ -112,9 +112,8 @@ export function ScanReportPage() {
     if (!repo) return
     setSharing(true)
     try {
-      const slug = makeShareSlug(scan.businessName)
-      const updated = await repo.shareScan(scan.id, slug)
-      setShareSlug(updated.shareSlug ?? slug)
+      const slug = await repo.shareScan(scan.id)
+      setShareSlug(slug)
       toast.show('Client link ready.', 'success')
     } catch (cause) {
       toast.show(cause instanceof Error ? cause.message : 'Could not create the link.', 'error')
