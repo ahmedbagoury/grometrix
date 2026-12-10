@@ -237,19 +237,19 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
       </p>
       {/* A table needs width. On a phone it is read as one block per business, in
           the same order, with the same cells: no sideways scrolling. */}
-      <div className="mt-4 hidden md:block overflow-x-auto">
-        <table className="w-full min-w-[46rem] border-collapse text-meta">
+      <div className="mt-4 hidden md:block">
+        <table className="w-full table-fixed border-collapse text-meta">
           <thead>
             <tr className="border-b border-line text-left align-bottom">
-              <th className="py-2 pr-4 font-medium text-ink">What was checked</th>
-              <th className="py-2 pr-4 font-medium text-ink">
+              <th className="w-[13%] py-2 pr-3 font-medium text-ink">What was checked</th>
+              <th className="py-2 pr-3 font-medium text-ink [overflow-wrap:anywhere]">
                 {report.business.name || evidenceLabel(report.finalUrl || report.url)}
                 <span className="block text-micro font-normal text-muted">
                   {evidenceLabel(report.finalUrl || report.url)} · read {readDate(report.fetchedAt)}
                 </span>
               </th>
               {competitors.map((competitor) => (
-                <th key={competitor.url} className="py-2 pr-4 font-medium text-ink">
+                <th key={competitor.url} className="py-2 pr-3 font-medium text-ink [overflow-wrap:anywhere]">
                   {competitor.businessName}
                   <span className="block text-micro font-normal text-muted">
                     {evidenceLabel(competitor.finalUrl)} · read {readDate(competitor.readAt)}
@@ -266,8 +266,8 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
               const client = clientById.get(id)
               return (
                 <tr key={id} className="border-b border-line align-top">
-                  <td className="py-3 pr-4 text-ink">{labels.get(id) ?? id}</td>
-                  <td className="py-3 pr-4">
+                  <td className="py-3 pr-3 text-ink">{labels.get(id) ?? id}</td>
+                  <td className="py-3 pr-3 [overflow-wrap:anywhere]">
                     {client ? (
                       <>
                         <span className="font-medium text-ink">{stateWord[client.state]}</span>
@@ -280,7 +280,7 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                   {competitors.map((competitor) => {
                     const found = competitor.checks.find((check) => check.id === id)
                     return (
-                      <td key={competitor.url + id} className="py-3 pr-4">
+                      <td key={competitor.url + id} className="py-3 pr-3 [overflow-wrap:anywhere]">
                         {!competitor.reached ? (
                           <span className="text-micro text-muted">The site did not answer, so nothing was read.</span>
                         ) : found ? (
