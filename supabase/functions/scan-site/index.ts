@@ -51,6 +51,8 @@ interface PageResult {
   imagesWithoutAlt: number
   prices: string[]
   hasForm: boolean
+  /** A real render of this page, from a screenshot service. Null when the render failed. */
+  screenshotUrl: string | null
   error?: string
 }
 
@@ -220,6 +222,7 @@ function analysePage(html: string, url: string, kind: PageResult['kind'], status
     imagesWithoutAlt: Math.max(0, images - imagesWithAlt),
     prices: pricesIn(text),
     hasForm: /<form\b/i.test(html),
+    screenshotUrl: null,
   }
 }
 
@@ -561,6 +564,7 @@ Deno.serve(async (request: Request) => {
         imagesWithoutAlt: 0,
         prices: [],
         hasForm: false,
+        screenshotUrl: null,
         error: fetched.error ?? 'no response',
       })
       continue
@@ -568,6 +572,26 @@ Deno.serve(async (request: Request) => {
     pages.push(analysePage(fetched.text, fetched.finalUrl, candidate.kind, fetched.status))
     excerpts.push({ url: fetched.finalUrl, text: textOf(fetched.text).slice(0, 2000) })
   }
+
+  // A real render of each page that answered, so a finding can show the page it
+  // cites. Never a mockup: if the render does not come back, the page stays null
+  // and the report says the screenshot did not render.
+  await Promise.all(
+    pages.map(async (page) => {
+      if (page.status === null || page.status >= 400) return
+      const candidate = `https://image.thum.io/get/width/1200/crop/900/${page.url}`
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 8000)
+      try {
+        const response = await fetch(candidate, { method: 'HEAD', signal: controller.signal })
+        if (response.ok) page.screenshotUrl = candidate
+      } catch {
+        // Left null on purpose.
+      } finally {
+        clearTimeout(timer)
+      }
+    }),
+  )
 
   const sitemap = await fetchPage(new URL('/sitemap.xml', origin).toString())
   const robots = await fetchPage(new URL('/robots.txt', origin).toString())

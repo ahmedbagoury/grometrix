@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast'
 import {
   evidenceLabel,
   isUnknown,
+  pageFor,
   modelSummary,
   scanCounts,
   type ScanCheck,
@@ -27,6 +28,32 @@ const stateLabel: Record<ScanCheck['state'], string> = {
   pass: 'Fine',
   fail: 'Broken',
   unknown: 'Not known',
+}
+
+
+/** The real render of the page a finding cites. Never a placeholder: if the render
+ *  did not come back, the item says so. */
+function PageShot({ report, url, size = 'md' }: { report: ScanReport; url: string | null; size?: 'sm' | 'md' }) {
+  const [failed, setFailed] = useState(false)
+  const page = pageFor(report, url)
+  if (!url || !page) return null
+  if (failed || !page.screenshotUrl) {
+    return <p className="mt-2 text-micro text-muted">The screenshot of {evidenceLabel(url)} did not render.</p>
+  }
+  return (
+    <figure className="mt-3">
+      <a href={page.screenshotUrl} target="_blank" rel="noreferrer">
+        <img
+          src={page.screenshotUrl}
+          alt={`Screenshot of ${evidenceLabel(url)}`}
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className={`w-full rounded-card border border-line ${size === 'sm' ? 'max-w-[220px]' : 'max-w-md'}`}
+        />
+      </a>
+      <figcaption className="mt-1 text-micro text-muted">Screenshot of {evidenceLabel(url)}</figcaption>
+    </figure>
+  )
 }
 
 function Evidence({ url, quote }: { url: string | null; quote?: string }) {
@@ -206,6 +233,7 @@ export function ScanReportPage() {
                 <div>
                   <p className="text-body text-ink">{point.text}</p>
                   <Evidence url={point.sourceUrl} quote={point.quote} />
+                  <PageShot report={report} url={point.sourceUrl} size="sm" />
                 </div>
               </li>
             ))}
@@ -231,6 +259,7 @@ export function ScanReportPage() {
                         {gap.closes}
                       </p>
                       <Evidence url={gap.sourceUrl} quote={gap.quote} />
+                      <PageShot report={report} url={gap.sourceUrl} />
                     </div>
                   </div>
                 </li>
@@ -287,6 +316,16 @@ export function ScanReportPage() {
                   {' · '}
                   {page.status ?? 'no response'} · {page.words} words
                   {page.prices.length > 0 ? ` · ${page.prices.length} prices` : ''}
+                  {page.screenshotUrl ? (
+                    <img
+                      src={page.screenshotUrl}
+                      alt={`Screenshot of ${evidenceLabel(page.url)}`}
+                      loading="lazy"
+                      className="mt-2 block w-full max-w-[220px] rounded-card border border-line"
+                    />
+                  ) : (
+                    <span> · screenshot did not render</span>
+                  )}
                 </li>
               ))}
             </ul>

@@ -31,6 +31,8 @@ export interface ScanPage {
   prices: string[]
   hasForm: boolean
   error?: string
+  /** A real render of this page, or null when the render did not come back. */
+  screenshotUrl?: string | null
 }
 
 export interface ScanBusiness {
@@ -156,4 +158,16 @@ export function normaliseScanUrl(input: string): string | null {
   } catch {
     return null
   }
+}
+
+/** The page record a finding cites, matched on the URL. */
+export function pageFor(report: ScanReport, url: string | null): ScanPage | null {
+  if (!url) return null
+  const trim = (value: string) => value.replace(/\/$/, '')
+  return report.pages.find((page) => trim(page.url) === trim(url)) ?? null
+}
+
+/** The real render of the page a finding cites, or null when there is none. */
+export function screenshotFor(report: ScanReport, url: string | null): string | null {
+  return pageFor(report, url)?.screenshotUrl ?? null
 }
