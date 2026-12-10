@@ -4,7 +4,15 @@ import { cn } from '@/lib/cn'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
-import { INCOMPLETE_LINE, evidenceLabel, modelSummary, pageFor, readingIncomplete, scanCounts, type ScanReport } from '@/domain/scan'
+import {
+  INCOMPLETE_LINE,
+  evidenceLabel,
+  pageFor,
+  readingIncomplete,
+  scanCounts,
+  type ScanCompetitor,
+  type ScanReport,
+} from '@/domain/scan'
 import {
   checkStatus,
   readActions,
@@ -181,6 +189,119 @@ function groupFindings(findings: Finding[]): { title: string; items: { finding: 
   return [...groups.entries()].map(([title, items]) => ({ title, items }))
 }
 
+const stateWord: Record<'pass' | 'fail' | 'unknown', string> = {
+  pass: 'Yes',
+  fail: 'No',
+  unknown: 'Not read',
+}
+
+function readDate(iso: string | undefined): string {
+  if (!iso) return 'date not recorded'
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/**
+ * The comparator set, one row per check, the client and each comparator side by
+ * side. There is no score, no ranking and no "better than": a row carries what
+ * was read, where it was read, and when. A check the client has no equivalent
+ * for says so instead of being scored as a win or a loss.
+ */
+function CompetitorTable({ report, competitors }: { report: ScanReport; competitors: ScanCompetitor[] }) {
+  const clientById = new Map(report.checks.map((check) => [check.id, check]))
+  const ids: string[] = []
+  for (const check of report.checks) ids.push(check.id)
+  for (const competitor of competitors) {
+    for (const check of competitor.checks) if (!ids.includes(check.id)) ids.push(check.id)
+  }
+  const labels = new Map<string, string>()
+  for (const check of report.checks) labels.set(check.id, check.label)
+  for (const competitor of competitors) for (const check of competitor.checks) labels.set(check.id, check.label)
+
+  // Currency comes from the prices each site writes, not from an assumption
+  // about where it sells.
+  const currencies = new Set(
+    competitors
+      .map((competitor) => competitor.currency)
+      .filter((value): value is string => Boolean(value)),
+  )
+
+  return (
+    <div>
+      <p className="max-w-[62rem] text-meta text-muted">
+        Read on {readDate(report.competitorsReadAt ?? report.fetchedAt)}. Each column names the page it was read from.
+        {currencies.size > 1
+          ? ` Prices are written in ${[...currencies].join(', ')}, so price rows are shown as written rather than compared.`
+          : currencies.size === 1
+            ? ` Prices are written in ${[...currencies][0]}.`
+            : ''}
+      </p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[46rem] border-collapse text-meta">
+          <thead>
+            <tr className="border-b border-line text-left align-bottom">
+              <th className="py-2 pr-4 font-medium text-ink">What was checked</th>
+              <th className="py-2 pr-4 font-medium text-ink">
+                {report.business.name || evidenceLabel(report.finalUrl || report.url)}
+                <span className="block text-micro font-normal text-muted">
+                  {evidenceLabel(report.finalUrl || report.url)} · read {readDate(report.fetchedAt)}
+                </span>
+              </th>
+              {competitors.map((competitor) => (
+                <th key={competitor.url} className="py-2 pr-4 font-medium text-ink">
+                  {competitor.businessName}
+                  <span className="block text-micro font-normal text-muted">
+                    {evidenceLabel(competitor.finalUrl)} · read {readDate(competitor.readAt)}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {ids.map((id) => {
+              const client = clientById.get(id)
+              return (
+                <tr key={id} className="border-b border-line align-top">
+                  <td className="py-3 pr-4 text-ink">{labels.get(id) ?? id}</td>
+                  <td className="py-3 pr-4">
+                    {client ? (
+                      <>
+                        <span className="font-medium text-ink">{stateWord[client.state]}</span>
+                        <span className="block text-micro text-muted">{client.detail}</span>
+                      </>
+                    ) : (
+                      <span className="text-micro text-muted">This site has no equivalent to check.</span>
+                    )}
+                  </td>
+                  {competitors.map((competitor) => {
+                    const found = competitor.checks.find((check) => check.id === id)
+                    return (
+                      <td key={competitor.url + id} className="py-3 pr-4">
+                        {!competitor.reached ? (
+                          <span className="text-micro text-muted">The site did not answer, so nothing was read.</span>
+                        ) : found ? (
+                          <>
+                            <span className="font-medium text-ink">{stateWord[found.state]}</span>
+                            <span className="block text-micro text-muted">{found.detail}</span>
+                            {found.evidenceUrl ? (
+                              <span className="block text-micro text-muted">{evidenceLabel(found.evidenceUrl)}</span>
+                            ) : null}
+                          </>
+                        ) : (
+                          <span className="text-micro text-muted">Not measured on this site.</span>
+                        )}
+                      </td>
+                    )
+                  })}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 /**
  * The report's sections. The client's page shows one at a time; the printed
  * report always contains all of them, so a PDF never depends on which tab
@@ -220,8 +341,20 @@ export function ReportBody({
   const { findings, limits } = splitLimits(report)
   const shots = uniqueScreenshots(findings)
   const groups = groupFindings(findings)
-  const criticalFindings = findings.filter((finding) => finding.status === 'critical')
   const counts = scanCounts(report)
+  const audienceSaid = Boolean(report.business.audience) && !/does not say/i.test(report.business.audience)
+  const pagesRead = report.pages.length
+    ? report.pages.map((page) => evidenceLabel(page.url)).join(', ')
+    : 'no page could be read'
+  // The three that cost the most, in the order a buyer would hit them: a
+  // critical first, then what is costing a sale, then what is worth taking.
+  const costRank: Record<string, number> = { critical: 0, 'needs-improvement': 1, opportunity: 2, good: 3, unknown: 4 }
+  // The report's own action plan, in its own order. Falls back to the summary's
+  // three moves when the plan is empty, never to an invented step.
+  const moves = actions.length > 0 ? actions.slice(0, 3) : summary.top
+  const costing = [...findings]
+    .sort((a, b) => (costRank[a.status] ?? 5) - (costRank[b.status] ?? 5))
+    .slice(0, 3)
   // No section given means "show everything", which is what the consultant's
   // own view does. print:block makes every panel visible on paper.
   const panel = (key: ReportSection) =>
@@ -252,52 +385,82 @@ export function ReportBody({
 
       {/* Executive summary: the situation in half a minute. */}
       <Card>
-        <CardHeader title="The situation in half a minute" description="What the site is, who it is for, and what is broken." />
-        <CardBody className="space-y-5">
+        <CardHeader
+          title="What this site does, and what it costs"
+          description="Read from the site's own pages. Every line below points at the page it came from."
+        />
+        <CardBody className="space-y-6">
           <div>
-            <p className="max-w-[62rem] text-body text-ink">{report.business.whatItIs || 'Not known from the site.'}</p>
-            <p className="mt-2 text-meta text-muted">
-              <span className="font-medium text-ink">Who it is for: </span>
-              {report.business.audience || 'not known from the site'}
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">What it does</p>
+            <p className="mt-1 max-w-[62rem] text-body text-ink">
+              {report.business.whatItIs || 'The home page does not say what the business does.'}
             </p>
           </div>
-          {/* No counter tiles and no mark out of twelve. This reads as a
-              sentence about the site, which is what the client asked for; a
-              number only appears where the number is the finding itself. */}
-          <p className="max-w-[62rem] text-body text-ink">
-            {counts.failing === 0
-              ? 'Nothing the checks cover is broken on the pages read.'
-              : `${counts.failing} ${counts.failing === 1 ? 'thing on the site is broken' : 'things on the site are broken'}${
-                  counts.unknown > 0 ? `, and ${counts.unknown} could not be read at all` : ''
-                }.`}
-          </p>
-          {criticalFindings.length > 0 ? (
-            <p className="max-w-[62rem] text-body text-ink">
-              <span className="font-medium">Worst of them: </span>
-              {criticalFindings[0].title}.
+
+          <div>
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">Who it sells to</p>
+            <p className="mt-1 max-w-[62rem] text-body text-ink">
+              {audienceSaid
+                ? report.business.audience
+                : `The site does not say who it is for. The pages read looking for it were ${pagesRead}.`}
             </p>
-          ) : null}
-          {summary.opportunities > 0 ? (
-            <p className="max-w-[62rem] text-body text-ink">
-              {summary.opportunities === 1
-                ? 'One more thing is not a fault but is worth taking: it sits with the findings below.'
-                : `${summary.opportunities} more things are not faults but are worth taking: they sit with the findings below.`}
-            </p>
-          ) : null}
-          {summary.top.length > 0 ? (
-            <div>
-              <p className="text-micro font-medium uppercase tracking-wide text-muted">First three moves</p>
-              <ol className="mt-2 space-y-2">
-                {summary.top.map((step) => (
-                  <li key={`${step.order}-${step.text}`} className="flex items-start gap-3">
-                    <StatusPill status={step.status} className="shrink-0" />
-                    <span className="text-body text-ink">{step.text}</span>
+          </div>
+
+          <div>
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">The three things costing the most</p>
+            {costing.length === 0 ? (
+              <p className="mt-1 max-w-[62rem] text-body text-ink">Nothing on the pages read is costing this business a buyer.</p>
+            ) : (
+              <ol className="mt-2 space-y-4">
+                {costing.map((finding) => (
+                  <li key={finding.id}>
+                    <p className="max-w-[62rem] text-body text-ink">{finding.title}.</p>
+                    <p className="mt-1 max-w-[62rem] text-meta text-muted">
+                      {finding.impact || finding.observed}
+                    </p>
+                    {finding.sourceUrl ? (
+                      <p className="mt-1 text-micro text-muted">Read on {evidenceLabel(finding.sourceUrl)}</p>
+                    ) : null}
                   </li>
                 ))}
               </ol>
-            </div>
-          ) : null}
-          {report.model.used ? <p className="whitespace-nowrap text-micro text-muted">{modelSummary(report)}</p> : null}
+            )}
+          </div>
+
+          <div>
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">What to do first, in this order</p>
+            {moves.length === 0 ? (
+              <p className="mt-1 text-body text-ink">Nothing here needs a decision first.</p>
+            ) : (
+              <ol className="mt-2 space-y-2">
+                {moves.map((step) => (
+                  <li key={`${step.order}-${step.text}`} className="flex items-start gap-3">
+                    <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-micro font-medium text-accent-ink">
+                      {step.order}
+                    </span>
+                    <span className="max-w-[58rem] text-body text-ink">{step.text}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+
+          <div>
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">What was read</p>
+            <p className="mt-1 max-w-[62rem] text-meta text-muted">
+              {pagesRead}, on{' '}
+              {new Date(report.fetchedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.
+            </p>
+          </div>
+
+          {/* One quiet line at the bottom. Never the first thing on the page. */}
+          <p className="text-micro text-muted">
+            {counts.failing === 0
+              ? 'Nothing the checks cover is broken on the pages read.'
+              : `${counts.failing} ${counts.failing === 1 ? 'thing is' : 'things are'} broken on the ${report.pages.length} pages read${
+                  counts.unknown > 0 ? `, and ${counts.unknown} could not be read at all` : ''
+                }.`}
+          </p>
         </CardBody>
       </Card>
       </div>
@@ -394,12 +557,18 @@ export function ReportBody({
             description="The same checks, run on businesses selling the same thing in the same country."
           />
           <CardBody>
-            <p className="text-body text-ink">No comparable set for this report.</p>
-            <p className="mt-2 max-w-[62rem] text-meta text-muted">
-              This tab is left empty on purpose. It is filled only with businesses that can be measured the same way
-              this site was, in the same country and the same currency, each row carrying the page it came from and the
-              date it was read. Nothing here is estimated or inferred.
-            </p>
+            {report.competitors && report.competitors.length > 0 ? (
+              <CompetitorTable report={report} competitors={report.competitors} />
+            ) : (
+              <>
+                <p className="text-body text-ink">No comparable set for this report.</p>
+                <p className="mt-2 max-w-[62rem] text-meta text-muted">
+                  This tab is left empty on purpose. It is filled only with businesses that can be measured the same way
+                  this site was, in the same country and the same currency, each row carrying the page it came from and the
+                  date it was read. Nothing here is estimated or inferred.
+                </p>
+              </>
+            )}
           </CardBody>
         </Card>
       </div>
