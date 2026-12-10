@@ -1,5 +1,14 @@
 import { jsPDF } from 'jspdf'
-import { BRAND_LINE, evidenceLabel, modelSummary, pageFor, scanCounts, type SharedScan } from '@/domain/scan'
+import {
+  BRAND_LINE,
+  INCOMPLETE_LINE,
+  evidenceLabel,
+  modelSummary,
+  pageFor,
+  readingIncomplete,
+  scanCounts,
+  type SharedScan,
+} from '@/domain/scan'
 import {
   checkStatus,
   readActions,
@@ -219,6 +228,29 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     2,
   )
 
+  // A report whose written reading failed is marked on the cover, in the PDF a
+  // client may keep and forward, so it can never pass for a finished one.
+  if (readingIncomplete(report)) {
+    const lines = doc.splitTextToSize(INCOMPLETE_LINE, CONTENT_W - 10) as string[]
+    const boxH = 13 + lines.length * 4.6
+    doc.setDrawColor(217, 87, 87)
+    doc.setLineWidth(0.9)
+    doc.roundedRect(MARGIN, y - 4, CONTENT_W, boxH, 2, 2)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(10)
+    doc.setTextColor(217, 87, 87)
+    doc.text('INCOMPLETE SCAN', MARGIN + 5, y + 3)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(8.5)
+    doc.setTextColor(...ink)
+    let boxY = y + 9
+    for (const textLine of lines) {
+      doc.text(textLine, MARGIN + 5, boxY)
+      boxY += 4.6
+    }
+    y += boxH + 4
+  }
+
   // The situation in half a minute
   heading('The situation in half a minute', 'Counts and the first three moves, read from the findings below.')
   paragraph(report.business.whatItIs || 'Not known from the site.')
@@ -245,7 +277,7 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
       paragraph(`${step.order}. ${step.text}`, 10, ink, 1.2, 'normal', true)
     }
   }
-  paragraph(modelSummary(report), 8.5, muted, 2)
+  if (report.model.used) paragraph(modelSummary(report), 8.5, muted, 2)
   rule()
 
   // Findings, grouped by the expertise each one needs
