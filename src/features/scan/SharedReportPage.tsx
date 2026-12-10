@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { Download } from 'lucide-react'
 import { readConfig } from '@/app/config'
 import { createSupabaseClient } from '@/data/supabase'
 import { Button } from '@/components/ui/Button'
 import { LoadingBlock } from '@/components/ui/States'
 import { evidenceLabel, type ScanReport, type SharedScan } from '@/domain/scan'
-import { REPORT_SECTIONS, ReportBody, type ReportSection } from './ReportBody'
+import { ReportBody, ReportIdentity, ReportNavigation, ReportPager, useReportSection } from './ReportBody'
 
 /**
  * The client's PDF is the browser printing this page: what they save is what
@@ -28,12 +28,8 @@ function printReport(): boolean {
  */
 export function SharedReportPage() {
   const { slug = '' } = useParams<{ slug: string }>()
-  // The section lives in the address so a link can point at one: ?section=findings.
-  const [params, setParams] = useSearchParams()
-  const asked = params.get('section')
-  const section: ReportSection =
-    REPORT_SECTIONS.some((entry) => entry.key === asked) ? (asked as ReportSection) : 'overview'
-  const [copied, setCopied] = useState(false)
+  const nav = useReportSection()
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [scan, setScan] = useState<SharedScan | null>(null)
   const [loading, setLoading] = useState(true)
   const [missing, setMissing] = useState(false)
@@ -71,6 +67,7 @@ export function SharedReportPage() {
           businessName: row.business_name as string,
           report: row.report as ScanReport,
           createdAt: row.created_at as string,
+          revision: typeof row.revision === 'number' ? row.revision : null,
         })
       }
       setLoading(false)
@@ -96,18 +93,13 @@ export function SharedReportPage() {
 
   const report = scan.report
 
-  const sectionUrl = (key: ReportSection) => {
-    const base = `${window.location.origin}${window.location.pathname}#/r/${slug}`
-    return key === 'overview' ? base : `${base}?section=${key}`
-  }
-
   const copySectionLink = async () => {
     try {
-      await navigator.clipboard.writeText(sectionUrl(section))
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 2500)
+      await navigator.clipboard.writeText(window.location.href)
+      setCopyState('copied')
+      window.setTimeout(() => setCopyState('idle'), 2500)
     } catch {
-      setCopied(false)
+      setCopyState('failed')
     }
   }
 
@@ -154,66 +146,18 @@ export function SharedReportPage() {
         <tbody>
           <tr>
             <td>
-      <header className="mb-8 border-b border-line pb-6">
-        <p className="text-micro font-medium uppercase tracking-[0.12em] text-muted">Report</p>
-        <h1 className="mt-2 text-page text-ink">{scan.businessName}</h1>
-        <p className="mt-2 text-meta text-muted">
-          Read from {evidenceLabel(report.finalUrl || scan.url)} on{' '}
-          {new Date(scan.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.
-        </p>
-        <div className="mt-5 print:hidden">
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<Download size={14} aria-hidden />}
-            disabled={makingPdf}
-            onClick={() => void download()}
-          >
-            {makingPdf ? 'Building the PDF…' : 'Download the report (PDF)'}
-          </Button>
-          <p className="mt-2 text-micro text-muted">
-            {pdfError
-              ? "This browser could not print the page and the generated file failed too. Use the browser menu: Print, then Save as PDF."
-              : usedFallback
-                ? "This browser has no print dialog, so the file was generated instead. It carries the same sections."
-                : "Your browser's print dialog opens. Choose 'Save as PDF' as the destination."}
-          </p>
-        </div>
-      </header>
-
-      <nav aria-label="Report sections" className="mb-6 print:hidden">
-        <div className="flex flex-wrap items-center gap-1 border-b border-line">
-          {REPORT_SECTIONS.map((entry) => {
-            const active = entry.key === section
-            return (
-              <button
-                key={entry.key}
-                type="button"
-                onClick={() => setParams(entry.key === 'overview' ? {} : { section: entry.key }, { replace: true })}
-                aria-current={active ? 'page' : undefined}
-                className={
-                  active
-                    ? 'shrink-0 whitespace-nowrap rounded-t-btn border-b-2 border-ink px-3 py-2 text-meta font-medium text-ink'
-                    : 'shrink-0 whitespace-nowrap rounded-t-btn border-b-2 border-transparent px-3 py-2 text-meta text-muted hover:text-ink'
-                }
-              >
-                {entry.label}
-              </button>
-            )
-          })}
-        </div>
-        <div className="mt-2 flex justify-end">
-          <button
-            type="button"
-            onClick={() => void copySectionLink()}
-            className="rounded-btn px-2 py-1 text-micro text-muted hover:text-ink"
-          >
-            {copied ? 'Link copied' : 'Copy link to this section'}
-          </button>
-        </div>
-      </nav>
-
-      <ReportBody report={report} section={section} />
+      <ReportIdentity name={scan.businessName} report={report} revision={scan.revision ?? null} tools={
+        <Button variant="secondary" size="sm" icon={<Download size={14} aria-hidden />} disabled={makingPdf} onClick={() => void download()}>
+          {makingPdf ? 'Building PDF…' : 'Download PDF'}
+        </Button>
+      } />
+      {pdfError || usedFallback ? <p role="status" className="mb-3 text-meta text-muted print:hidden">{pdfError ? "The PDF could not be made. Use your browser's Print menu, then Save as PDF." : 'The PDF was generated for this browser. It includes every report section.'}</p> : null}
+      <ReportNavigation nav={nav} extra={<button type="button" onClick={() => void copySectionLink()} className="min-h-10 rounded-btn px-2.5 text-[12px] font-medium text-muted hover:bg-canvas hover:text-ink">{copyState === 'copied' ? 'Link copied' : 'Copy section link'}</button>} />
+      {copyState === 'failed' ? <p role="status" className="mb-3 text-meta text-muted print:hidden">Copy was blocked. You can copy this section's address from your browser.</p> : null}
+      <div id="report-section-start" tabIndex={-1} className="scroll-mt-36 focus:outline-none">
+        <ReportBody report={report} section={nav.section} nav={nav} />
+      </div>
+      <ReportPager nav={nav} />
             </td>
           </tr>
         </tbody>
