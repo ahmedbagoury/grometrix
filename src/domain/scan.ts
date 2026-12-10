@@ -64,6 +64,9 @@ export interface ScanModelState {
   used: boolean
   name: string | null
   note: string
+  /** ready: a written reading is in the report. off: the report is composed from
+   *  the checks on purpose. failed: a reading was wanted and did not arrive. */
+  mode?: 'ready' | 'off' | 'failed'
 }
 
 export interface ScanReport {
@@ -140,7 +143,9 @@ export const INCOMPLETE_LINE =
 
 /** True when the written reading failed: the report must not read as finished. */
 export function readingIncomplete(report: ScanReport): boolean {
-  return !report.model?.used
+  if (report.model?.used) return false
+  // A report composed from the checks on purpose is complete, not broken.
+  return report.model?.mode !== 'off'
 }
 
 export function modelSummary(report: ScanReport): string {
