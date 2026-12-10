@@ -229,7 +229,7 @@ export function ReportBody({ report }: { report: ScanReport }) {
               <p className="text-micro font-medium uppercase tracking-wide text-muted">First three moves</p>
               <ol className="mt-2 space-y-2">
                 {summary.top.map((step) => (
-                  <li key={`${step.order}-${step.text}`} className="flex gap-3">
+                  <li key={`${step.order}-${step.text}`} className="flex items-start gap-3">
                     <StatusPill status={step.status} className="shrink-0" />
                     <span className="text-body text-ink">{step.text}</span>
                   </li>
@@ -310,7 +310,7 @@ export function ReportBody({ report }: { report: ScanReport }) {
           <CardBody>
             <ul className="space-y-3">
               {limits.map((limit) => (
-                <li key={limit.id} className="flex gap-3">
+                <li key={limit.id} className="flex items-start gap-3">
                   <StatusPill status="unknown" className="shrink-0" />
                   <span className="text-body text-ink">{limit.observed}</span>
                 </li>
