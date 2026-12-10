@@ -75,20 +75,21 @@ export default function App() {
         <HashRouter>
           <Routes>
             <Route path="/" element={<Root />} />
+            {/* The client's link. Public on purpose: no session, no navigation. */}
+            <Route
+              path="/r/:slug"
+              element={
+                <Suspense fallback={<LoadingBlock rows={6} />}>
+                  <SharedReportPage />
+                </Suspense>
+              }
+            />
             <Route element={<RequireRole role="admin" />}>
               <Route
                 path="/scan"
                 element={
                   <Suspense fallback={<LoadingBlock rows={4} />}>
                     <ScanPage />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="/r/:slug"
-                element={
-                  <Suspense fallback={<LoadingBlock rows={6} />}>
-                    <SharedReportPage />
                   </Suspense>
                 }
               />
