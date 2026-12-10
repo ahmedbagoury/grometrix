@@ -16,6 +16,9 @@
 //
 // Nothing here invents a fact about the business: unknown stays unknown.
 
+import { request as httpRequest, type RequestOptions } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+
 interface ScanRequest {
   url?: string
   /** Optional free OpenRouter model id, so models can be compared without a redeploy. */
@@ -25,6 +28,7 @@ interface ScanRequest {
   documents?: { filename?: string; excerpt?: string }[]
   /** Up to three businesses to measure with exactly the same checks. */
   comparators?: string[]
+  deterministic?: boolean
 }
 
 /**
@@ -108,42 +112,137 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 }
 
-function normaliseUrl(input: string): URL | null {
-  const raw = (input || '').trim()
-  if (!raw) return null
-  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
-  try {
-    const url = new URL(withScheme)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
-    if (!url.hostname.includes('.')) return null
-    // Only public addresses: the scanner must not be usable to reach the
-    // project's own network, a metadata endpoint or a private host.
-    const host = url.hostname.toLowerCase()
-    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) return null
-    if (host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) return null
-    if (host === 'localhost' || host.endsWith('.nip.io') || host.endsWith('.sslip.io')) return null
-    return url
-  } catch {
-    return null
+function publicWebUrl(url: URL): boolean {
+  const host = url.hostname.toLowerCase().replace(/\.$/, '')
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port) return false
+  // Accept normal DNS names only. Raw addresses, single labels and reserved
+  // suffixes are never scan input. WHATWG URL canonicalizes numeric IPv4 first.
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(host)) return false
+  if (host.split('.').some(label => label.length > 63) || host.length > 253) return false
+  return !/\.(?:local|internal|localhost|test|invalid|example|onion|arpa|home|lan|corp|nip\.io|sslip\.io)$/i.test('.' + host)
+}
+
+function publicAddress(address: string): boolean {
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(address)) {
+    const [a, b, c, d] = address.split('.').map(Number)
+    if ([a,b,c,d].some(octet => octet > 255)) return false
+    if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127)) return false
+    if ((a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return false
+    if ((a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 192 && b === 88 && c === 99)) return false
+    if ((a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) || (a === 203 && b === 0 && c === 113)) return false
+    return true
   }
+  // Global IPv6 unicast only, excluding transition and special-use space.
+  if (!/^[23][0-9a-f]{3}:[0-9a-f:.]+$/i.test(address)) return false
+  return !/^(?:2002:|2001:(?:[0-9a-f]{0,2}|0[01][0-9a-f]{2}|db8):|3fff:)/i.test(address)
+}
+
+async function validatedPublicAddresses(url: URL, signal: AbortSignal): Promise<string[]> {
+  if (!publicWebUrl(url) || signal.aborted) throw new Error('Only public website addresses can be read.')
+  const host = url.hostname.replace(/\.$/, '')
+  const lookup = async (family: 'A' | 'AAAA'): Promise<string[]> => {
+    try { return await Deno.resolveDns(host, family) } catch (error) {
+      if (error instanceof Error && error.name === 'NotFound') return []
+      throw error
+    }
+  }
+  let onAbort: (() => void) | undefined
+  try {
+    const addresses = await Promise.race([
+      Promise.all([lookup('A'), lookup('AAAA')]).then(results => results.flat()),
+      new Promise<never>((_, reject) => {
+        onAbort = () => reject(new Error('The website lookup timed out.'))
+        signal.addEventListener('abort', onAbort, { once: true })
+      }),
+    ])
+    if (signal.aborted || !addresses.length || addresses.some(address => !publicAddress(address))) {
+      throw new Error('The address did not resolve exclusively to public web addresses.')
+    }
+    return addresses
+  } finally { if (onAbort) signal.removeEventListener('abort', onAbort) }
+}
+
+const PAGE_LIMIT = 400_000
+const READ_REDIRECTS = new Set([301, 302, 303, 307, 308])
+type NetworkPage = {status: number; text: string; redirect?: string}
+
+/** The socket uses the exact vetted address, never a second DNS lookup.
+ *  HTTP Host and TLS SNI/certificate checks still use the original hostname. */
+function pinnedGet(url: URL, address: string, headers: Record<string, string>, signal: AbortSignal): Promise<NetworkPage> {
+  return new Promise((resolve, reject) => {
+    const request = url.protocol === 'https:' ? httpsRequest : httpRequest
+    const options: RequestOptions = {
+      hostname: address,
+      headers: { ...headers, Host: url.host, 'Accept-Encoding': 'identity' },
+      port: url.protocol === 'https:' ? 443 : 80,
+      path: url.pathname + url.search,
+      method: 'GET',
+      signal,
+      agent: false,
+    }
+    const req = request(url.protocol === 'https:' ? {...options, servername: url.hostname} : options, response => {
+      const status = response.statusCode ?? 0
+      if (READ_REDIRECTS.has(status)) {
+        resolve({status, text: '', redirect: response.headers.location})
+        response.destroy()
+        return
+      }
+      const decoder = new TextDecoder()
+      let text = '', bytes = 0
+      response.on('data', (chunk: Uint8Array) => {
+        const take = Math.min(PAGE_LIMIT - bytes, chunk.length)
+        bytes += take
+        text += decoder.decode(chunk.subarray(0, take), {stream: true})
+        if (bytes >= PAGE_LIMIT) {
+          resolve({status, text: text + decoder.decode()})
+          response.destroy()
+        }
+      })
+      response.once('end', () => resolve({status, text: text + decoder.decode()}))
+      response.once('error', reject)
+    })
+    req.once('error', reject)
+    req.end()
+  })
+}
+
+async function fetchPublicPage(url: string, headers: Record<string, string>, signal: AbortSignal): Promise<{ status: number; text: string; finalUrl: string }> {
+  let next = new URL(url)
+  for (let hop = 0; hop <= 4; hop += 1) {
+    const addresses = await validatedPublicAddresses(next, signal)
+    let page: NetworkPage | undefined
+    let lastError: unknown
+    for (const address of addresses.slice(0, 3)) {
+      if (signal.aborted) break
+      try { page = await pinnedGet(next, address, headers, signal); break } catch (error) { lastError = error }
+    }
+    if (!page) throw lastError instanceof Error ? lastError : new Error('No public address answered.')
+    if (!READ_REDIRECTS.has(page.status)) return {status: page.status, text: page.text, finalUrl: next.toString()}
+    if (!page.redirect || hop === 4) throw new Error('The website redirected too many times or without a destination.')
+    next = new URL(page.redirect, next)
+  }
+  throw new Error('Could not read the website.')
+}
+
+function normaliseUrl(input: string): URL | null {
+  if (typeof input !== 'string' || !input.trim()) return null
+  const raw = input.trim()
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`)
+    return publicWebUrl(url) ? url : null
+  } catch { return null }
 }
 
 async function fetchPage(url: string): Promise<{ status: number | null; text: string; finalUrl: string; error?: string }> {
-  const attempt = async (userAgent: string) => {
+  const attempt = async (userAgent: string): Promise<{ status: number | null; text: string; finalUrl: string; error?: string }> => {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 12_000)
     try {
-      const response = await fetch(url, {
-        redirect: 'follow',
-        signal: controller.signal,
-        headers: {
-          'User-Agent': userAgent,
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8',
-        },
-      })
-      const text = await response.text()
-      return { status: response.status, text: text.slice(0, 400_000), finalUrl: response.url || url }
+      return await fetchPublicPage(url, {
+        'User-Agent': userAgent,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8',
+      }, controller.signal)
     } catch (error) {
       return { status: null as number | null, text: '', finalUrl: url, error: error instanceof Error ? error.message : 'fetch failed' }
     } finally {
@@ -710,7 +809,7 @@ function usableAnalysis(analysis: ModelAnalysis | null): boolean {
   const business = analysis.business && typeof analysis.business === 'object'
   if (!business || gaps.length + buyer.length < 3) return false
   const labelled = [...gaps, ...buyer].filter(
-    (item) => item && typeof item.gap === 'string' && !opensWithObservation(item.gap),
+    (item) => item && 'gap' in item && typeof item.gap === 'string' && !opensWithObservation(item.gap),
   )
   const labelledBuyer = buyer.filter((item) => item && typeof item.text === 'string' && !opensWithObservation(item.text))
   return labelled.length === 0 && labelledBuyer.length === 0
@@ -900,6 +999,9 @@ function parseAnalysis(text: string): { analysis: ModelAnalysis | null; repaired
  *  the page keeps no screenshot; the report then says the screenshot did not
  *  render rather than showing a picture that is not the page. */
 async function renderPage(pageUrl: string): Promise<string | null> {
+  // The first hop also passed the scanner check before becoming a PageResult.
+  // Image providers operate on their own networks, outside this fetch client.
+  try { await validatedPublicAddresses(new URL(pageUrl), AbortSignal.timeout(3500)) } catch { return null }
   const microlink = await renderViaMicrolink(pageUrl)
   if (microlink) return microlink
   const mshots = await renderViaMshots(pageUrl)
@@ -1044,6 +1146,7 @@ async function measureComparator(raw: string, readAt: string, marketBrand?: stri
       reached: false,
       error: homeFetch.error ?? 'no response',
       currency: null,
+      reason: '',
       prices: [],
       checks: [],
     }
@@ -1369,31 +1472,6 @@ async function indexRecordRun(categoryKey: string, country: string, origin: stri
 
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: cors })
-  // Probe: what a search returns from this network, before a whole scan runs.
-  // It answers the one question a scan cannot: is the query or the source wrong.
-  if (request.method === 'POST') {
-    const peek = await request.clone().json().catch(() => null)
-    if (peek && peek.probe === 'url') {
-      const page = await fetchPage(String(peek.target ?? ''))
-      const html = page.text
-      const brands = [...new Set([...html.matchAll(/data-brand="([^"]{2,40})"/g)].map((m) => m[1]))].slice(0, 10)
-      const sellers = [...new Set([...html.matchAll(/href="\/([a-z0-9-]{3,40})\/"/g)].map((m) => m[1]))].slice(0, 10)
-      return json({
-        target: String(peek.target ?? ''),
-        status: page.status,
-        bytes: html.length,
-        finalUrl: page.finalUrl,
-        error: page.error ?? null,
-        brands,
-        sellers,
-        sample: textOf(html).slice(0, 400),
-      })
-    }
-    if (peek && peek.probe === 'search') {
-      const found = await searchWeb(String(peek.query ?? ''))
-      return json({ query: String(peek.query ?? ''), engine: found.engine, note: found.note, hosts: found.hosts })
-    }
-  }
   if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
 
   let body: ScanRequest
@@ -1462,6 +1540,7 @@ Deno.serve(async (request: Request) => {
         title: '',
         description: '',
         h1: '',
+        opening: '',
         words: 0,
         images: 0,
         imagesWithoutAlt: 0,
@@ -1653,24 +1732,6 @@ Deno.serve(async (request: Request) => {
   // makes the Authorization header invalid and OpenRouter answers 401.
   const apiKey = (Deno.env.get('OPENROUTER_API_KEY') ?? '').replace(/\s+/g, '')
   const groqKey = (Deno.env.get('GROQ_API_KEY') ?? '').replace(/\s+/g, '')
-  // A model list is the one thing worth asking a provider directly: it says
-  // which models this account may actually call, without spending a reading.
-  if (body.probe === 'models') {
-    const probe: Record<string, unknown> = { groq: groqKey ? 'asked' : 'no key' }
-    if (groqKey) {
-      const response = await fetch('https://api.groq.com/openai/v1/models', {
-        headers: { Authorization: `Bearer ${groqKey}` },
-      })
-      probe.groqStatus = response.status
-      if (response.ok) {
-        const list = (await response.json()) as { data?: { id: string }[] }
-        probe.groq = (list.data ?? []).map((entry) => entry.id)
-      } else {
-        probe.groq = (await response.text()).slice(0, 200)
-      }
-    }
-    return json(probe)
-  }
   const defaultModel = (Deno.env.get('OPENROUTER_MODEL') ?? DEFAULT_MODEL).trim()
   // A caller may pick another model, but only a free one: this project runs on
   // free plans only, and a typo must not route a request to a paid model.
