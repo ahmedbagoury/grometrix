@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Download } from 'lucide-react'
+import { Check, Copy, Download } from 'lucide-react'
 import { readConfig } from '@/app/config'
 import { createSupabaseClient } from '@/data/supabase'
 import { Button } from '@/components/ui/Button'
@@ -147,12 +147,27 @@ export function SharedReportPage() {
           <tr>
             <td>
       <ReportIdentity name={scan.businessName} report={report} revision={scan.revision ?? null} tools={
-        <Button variant="secondary" size="sm" icon={<Download size={14} aria-hidden />} disabled={makingPdf} onClick={() => void download()}>
-          {makingPdf ? 'Building PDF…' : 'Download PDF'}
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          {/* The section link belongs with the other thing you can do to the
+              report, and on the dark header it needs a blue that carries on
+              near-black rather than the light-surface blue. The label drops to
+              the icon alone on a phone so it never crowds Download PDF. */}
+          <button
+            type="button"
+            onClick={() => void copySectionLink()}
+            aria-label={copyState === 'copied' ? 'Section link copied' : 'Copy a link to this section'}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-btn px-1.5 text-[13px] font-medium text-[#93C5FD] underline-offset-4 transition-colors duration-150 hover:text-white hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#93C5FD]"
+          >
+            {copyState === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+            <span className="hidden sm:inline">{copyState === 'copied' ? 'Link copied' : 'Copy section link'}</span>
+          </button>
+          <Button variant="secondary" size="sm" icon={<Download size={14} aria-hidden />} disabled={makingPdf} onClick={() => void download()}>
+            {makingPdf ? 'Building PDF…' : 'Download PDF'}
+          </Button>
+        </div>
       } />
       {pdfError || usedFallback ? <p role="status" className="mb-3 text-meta text-muted print:hidden">{pdfError ? "The PDF could not be made. Use your browser's Print menu, then Save as PDF." : 'The PDF was generated for this browser. It includes every report section.'}</p> : null}
-      <ReportNavigation nav={nav} extra={<button type="button" onClick={() => void copySectionLink()} className="min-h-10 rounded-btn px-2.5 text-[12px] font-medium text-muted hover:bg-canvas hover:text-ink">{copyState === 'copied' ? 'Link copied' : 'Copy section link'}</button>} />
+      <ReportNavigation nav={nav} />
       {copyState === 'failed' ? <p role="status" className="mb-3 text-meta text-muted print:hidden">Copy was blocked. You can copy this section's address from your browser.</p> : null}
       <div id="report-section-start" tabIndex={-1} className="scroll-mt-36 focus:outline-none">
         <ReportBody report={report} section={nav.section} nav={nav} />
