@@ -201,6 +201,21 @@
     left: auto !important;
   }
 
+  /* A row is judged as one unit, so it does not split over a page break. */
+  .report-print-shell tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* An address wraps inside its own column; it never crosses the divider. */
+  .report-print-shell th,
+  .report-print-shell td,
+  .report-print-shell th a,
+  .report-print-shell td a {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
   .report-print-shell .overflow-x-auto {
     overflow: visible !important;
   }
