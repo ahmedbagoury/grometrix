@@ -252,6 +252,9 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                   <span className="block text-micro font-normal text-muted">
                     {evidenceLabel(competitor.finalUrl)} · read {readDate(competitor.readAt)}
                   </span>
+                  {competitor.reason ? (
+                    <span className="mt-1 block text-micro font-normal text-muted">{competitor.reason}</span>
+                  ) : null}
                 </th>
               ))}
             </tr>
