@@ -110,6 +110,17 @@ export function ScanPage() {
     }
   }
 
+  // A retry from an incomplete report arrives with the address in the query, so
+  // the scan starts on its own: the retry is one action, not two.
+  const autoRan = useRef(false)
+  useEffect(() => {
+    if (autoRan.current) return
+    autoRan.current = true
+    if (!params.get('url')) return
+    void run()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   return (
     <div className="mx-auto max-w-3xl">
       <header className="mb-8">
