@@ -68,7 +68,14 @@ function normaliseUrl(input: string): URL | null {
   const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
   try {
     const url = new URL(withScheme)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
     if (!url.hostname.includes('.')) return null
+    // Only public addresses: the scanner must not be usable to reach the
+    // project's own network, a metadata endpoint or a private host.
+    const host = url.hostname.toLowerCase()
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) return null
+    if (host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) return null
+    if (host === 'localhost' || host.endsWith('.nip.io') || host.endsWith('.sslip.io')) return null
     return url
   } catch {
     return null
