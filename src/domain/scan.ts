@@ -132,8 +132,11 @@ export function evidenceLabel(url: string | null): string {
 }
 
 /** A short, honest line about where the written analysis came from. */
+/** The line that signs the report. The client sees the brand, never the model. */
+export const BRAND_LINE = 'GROMETRIX by Ben Ghazi Group | Ahmed Bagoury'
+
 export function modelSummary(report: ScanReport): string {
-  if (report.model.used) return `Written reading by ${report.model.name ?? 'the model'}, every point tied to the page it came from.`
+  if (report.model.used) return BRAND_LINE
   if (report.error) return report.error
   return report.model.note || 'Mechanical checks only: no written analysis without a model key.'
 }
