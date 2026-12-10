@@ -66,7 +66,7 @@ export interface ScanModelState {
   note: string
   /** ready: a written reading is in the report. off: the report is composed from
    *  the checks on purpose. failed: a reading was wanted and did not arrive. */
-  mode?: 'ready' | 'off' | 'failed'
+  mode?: 'ready' | 'off' | 'pending' | 'failed'
 }
 
 export interface ScanReport {
@@ -139,7 +139,7 @@ export const BRAND_LINE = 'GROMETRIX by Ben Ghazi Group | Ahmed Bagoury'
 
 /** A report without a written reading is not a finished report, and it says so. */
 export const INCOMPLETE_LINE =
-  'This scan is incomplete. The written reading did not come through, so this page carries only what the checks measured: what the pages say, what is broken, and what closes each gap. Run the scan again before it goes to a client.'
+  'The written reading for this scan is still being prepared. Everything below is what the checks measured: what the pages say, what is broken, and what closes each gap. The reading appears here when it is ready.'
 
 /** True when the written reading failed: the report must not read as finished. */
 export function readingIncomplete(report: ScanReport): boolean {
