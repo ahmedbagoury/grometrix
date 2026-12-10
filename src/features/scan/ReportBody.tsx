@@ -236,12 +236,6 @@ function FindingCard({
   )
 }
 
-const stateWord: Record<'pass' | 'fail' | 'unknown', string> = {
-  pass: 'Yes',
-  fail: 'No',
-  unknown: 'Not read',
-}
-
 function readDate(iso: string | undefined): string {
   if (!iso) return 'date not recorded'
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -253,44 +247,127 @@ function readDate(iso: string | undefined): string {
  * was read, where it was read, and when. A check the client has no equivalent
  * for says so instead of being scored as a win or a loss.
  */
+const matrixWord: Record<'pass' | 'fail' | 'unknown', string> = {
+  pass: 'Yes',
+  fail: 'No',
+  unknown: 'Not measured',
+}
+
+const matrixTone: Record<'pass' | 'fail' | 'unknown', 'success' | 'critical' | 'neutral'> = {
+  pass: 'success',
+  fail: 'critical',
+  unknown: 'neutral',
+}
+
+/** Never colour alone: the word is in the badge and the mark repeats it. */
+const matrixMark: Record<'pass' | 'fail' | 'unknown', string> = {
+  pass: '\u2713',
+  fail: '\u2715',
+  unknown: '\u25cb',
+}
+
+function MatrixBadge({ state }: { state: 'pass' | 'fail' | 'unknown' }) {
+  return (
+    <Badge tone={matrixTone[state]} className="gap-1 whitespace-nowrap">
+      <span aria-hidden>{matrixMark[state]}</span>
+      {matrixWord[state]}
+    </Badge>
+  )
+}
+
+function pagesTouched(competitor: ScanCompetitor): number {
+  return new Set(competitor.checks.map((check) => check.evidenceUrl).filter(Boolean)).size
+}
+
 function CompetitorTable({ report, competitors }: { report: ScanReport; competitors: ScanCompetitor[] }) {
   const clientById = new Map(report.checks.map((check) => [check.id, check]))
   const ids: string[] = []
-  for (const check of report.checks) ids.push(check.id)
-  for (const competitor of competitors) {
-    for (const check of competitor.checks) if (!ids.includes(check.id)) ids.push(check.id)
-  }
   const labels = new Map<string, string>()
-  for (const check of report.checks) labels.set(check.id, check.label)
-  for (const competitor of competitors) for (const check of competitor.checks) labels.set(check.id, check.label)
+  for (const check of report.checks) {
+    ids.push(check.id)
+    labels.set(check.id, check.label)
+  }
+  for (const competitor of competitors) {
+    for (const check of competitor.checks) {
+      if (!ids.includes(check.id)) ids.push(check.id)
+      labels.set(check.id, check.label)
+    }
+  }
+
+  const readOn = readDate(report.competitorsReadAt ?? report.fetchedAt)
+  const reached = competitors.filter((competitor) => competitor.reached)
 
   // Currency comes from the prices each site writes, not from an assumption
   // about where it sells.
   const currencies = new Set(
-    competitors
-      .map((competitor) => competitor.currency)
-      .filter((value): value is string => Boolean(value)),
+    competitors.map((competitor) => competitor.currency).filter((value): value is string => Boolean(value)),
   )
+
+  // Every line below is counted from the cells in the matrix. Nothing is scored,
+  // ranked or inferred.
+  const theyDoThis: { label: string; doers: string[] }[] = []
+  const onlyHere: { label: string; total: number }[] = []
+  const unmeasured: { label: string; who: string[] }[] = []
+  for (const id of ids) {
+    const client = clientById.get(id)
+    const label = labels.get(id) ?? id
+    const passing = reached.filter((competitor) => competitor.checks.find((check) => check.id === id)?.state === 'pass')
+    const failing = reached.filter((competitor) => competitor.checks.find((check) => check.id === id)?.state === 'fail')
+    const missing = reached.filter((competitor) => {
+      const found = competitor.checks.find((check) => check.id === id)
+      return !found || found.state === 'unknown'
+    })
+    if (client?.state === 'fail' && passing.length > 0) {
+      theyDoThis.push({ label, doers: passing.map((competitor) => evidenceLabel(competitor.finalUrl)) })
+    }
+    if (client?.state === 'pass' && reached.length > 0 && failing.length === reached.length) {
+      onlyHere.push({ label, total: reached.length })
+    }
+    if (missing.length > 0) unmeasured.push({ label, who: missing.map((competitor) => evidenceLabel(competitor.finalUrl)) })
+  }
 
   return (
     <div>
       <p className="max-w-[62rem] text-meta text-muted">
-        Read on {readDate(report.competitorsReadAt ?? report.fetchedAt)}. Each column names the page it was read from.
+        Read on {readOn}. Each column names the page each result came from.
         {currencies.size > 1
           ? ` Prices are written in ${[...currencies].join(', ')}, so price rows are shown as written rather than compared.`
           : currencies.size === 1
             ? ` Prices are written in ${[...currencies][0]}.`
             : ''}
       </p>
-      {/* A table needs width. On a phone it is read as one block per business, in
-          the same order, with the same cells: no sideways scrolling. */}
-      <div className="mt-4 hidden md:block">
-        <table className="w-full table-fixed border-collapse text-meta">
+
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {competitors.map((competitor) => (
+          <div key={competitor.url} className="rounded-card border border-line px-4 py-3">
+            <a
+              href={competitor.finalUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-meta font-medium text-ink underline decoration-line underline-offset-2 hover:decoration-ink [overflow-wrap:anywhere]"
+            >
+              {competitor.businessName}
+            </a>
+            <p className="mt-1 text-micro text-muted [overflow-wrap:anywhere]">{evidenceLabel(competitor.finalUrl)}</p>
+            {competitor.reason ? <p className="mt-2 text-micro text-muted">{competitor.reason}</p> : null}
+            <p className="mt-2 text-micro text-muted">
+              {competitor.reached
+                ? `${pagesTouched(competitor)} ${pagesTouched(competitor) === 1 ? 'page' : 'pages'} inspected \u00b7 read ${readDate(competitor.readAt)}`
+                : 'The site did not answer, so nothing was inspected.'}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      {/* The table needs width, so on a phone it scrolls sideways with the
+          check names pinned to the left edge. */}
+      <div className="mt-6 overflow-x-auto">
+        <table className="w-full min-w-[760px] table-fixed border-collapse text-meta">
           <thead>
             <tr className="border-b border-line text-left align-bottom">
-              <th className="w-[13%] py-2 pr-3 font-medium text-ink">What was checked</th>
+              <th className="sticky left-0 z-10 w-[22%] bg-surface py-2 pr-3 font-medium text-ink">What was checked</th>
               <th className="py-2 pr-3 font-medium text-ink [overflow-wrap:anywhere]">
-                {report.business.name || evidenceLabel(report.finalUrl || report.url)}
+                This site
                 <span className="block text-micro font-normal text-muted">
                   {evidenceLabel(report.finalUrl || report.url)} · read {readDate(report.fetchedAt)}
                 </span>
@@ -299,11 +376,8 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                 <th key={competitor.url} className="py-2 pr-3 font-medium text-ink [overflow-wrap:anywhere]">
                   {competitor.businessName}
                   <span className="block text-micro font-normal text-muted">
-                    {evidenceLabel(competitor.finalUrl)} · read {readDate(competitor.readAt)}
+                    {competitor.reached ? `read ${readDate(competitor.readAt)}` : 'did not answer'}
                   </span>
-                  {competitor.reason ? (
-                    <span className="mt-1 block text-micro font-normal text-muted">{competitor.reason}</span>
-                  ) : null}
                 </th>
               ))}
             </tr>
@@ -313,12 +387,22 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
               const client = clientById.get(id)
               return (
                 <tr key={id} className="border-b border-line align-top">
-                  <td className="py-3 pr-3 text-ink">{labels.get(id) ?? id}</td>
+                  <td className="sticky left-0 z-10 bg-surface py-3 pr-3 text-ink">{labels.get(id) ?? id}</td>
                   <td className="py-3 pr-3 [overflow-wrap:anywhere]">
                     {client ? (
                       <>
-                        <span className="font-medium text-ink">{stateWord[client.state]}</span>
-                        <span className="block text-micro text-muted">{client.detail}</span>
+                        <MatrixBadge state={client.state} />
+                        <span className="mt-1 block text-micro text-muted">{client.detail}</span>
+                        {client.evidenceUrl ? (
+                          <a
+                            href={client.evidenceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-0.5 block text-micro text-muted underline decoration-line underline-offset-2 hover:text-ink"
+                          >
+                            {evidenceLabel(client.evidenceUrl)}
+                          </a>
+                        ) : null}
                       </>
                     ) : (
                       <span className="text-micro text-muted">This site has no equivalent to check.</span>
@@ -332,10 +416,17 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                           <span className="text-micro text-muted">The site did not answer, so nothing was read.</span>
                         ) : found ? (
                           <>
-                            <span className="font-medium text-ink">{stateWord[found.state]}</span>
-                            <span className="block text-micro text-muted">{found.detail}</span>
+                            <MatrixBadge state={found.state} />
+                            <span className="mt-1 block text-micro text-muted">{found.detail}</span>
                             {found.evidenceUrl ? (
-                              <span className="block text-micro text-muted">{evidenceLabel(found.evidenceUrl)}</span>
+                              <a
+                                href={found.evidenceUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="mt-0.5 block text-micro text-muted underline decoration-line underline-offset-2 hover:text-ink"
+                              >
+                                {evidenceLabel(found.evidenceUrl)}
+                              </a>
                             ) : null}
                           </>
                         ) : (
@@ -350,42 +441,59 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
           </tbody>
         </table>
       </div>
-      <div className="mt-4 md:hidden">
-        {competitors.map((competitor) => (
-          <div key={competitor.url} className="border-t border-line py-4 first:border-t-0 first:pt-0">
-            <p className="text-meta font-medium text-ink">{competitor.businessName}</p>
-            <p className="text-micro text-muted">
-              {evidenceLabel(competitor.finalUrl)} · read {readDate(competitor.readAt)}
-            </p>
-            {competitor.reason ? <p className="mt-1 text-micro text-muted">{competitor.reason}</p> : null}
-            <dl className="mt-3 space-y-2">
-              {ids.map((id) => {
-                const found = competitor.checks.find((check) => check.id === id)
-                return (
-                  <div key={id}>
-                    <dt className="text-micro text-muted">{labels.get(id) ?? id}</dt>
-                    <dd className="text-meta text-ink">
-                      {!competitor.reached ? (
-                        <span className="text-muted">The site did not answer, so nothing was read.</span>
-                      ) : found ? (
-                        <>
-                          <span className="font-medium">{stateWord[found.state]}</span>
-                          <span className="block text-micro text-muted">{found.detail}</span>
-                          {found.evidenceUrl ? (
-                            <span className="block text-micro text-muted">{evidenceLabel(found.evidenceUrl)}</span>
-                          ) : null}
-                        </>
-                      ) : (
-                        <span className="text-muted">Not measured on this site.</span>
-                      )}
-                    </dd>
-                  </div>
-                )
-              })}
-            </dl>
-          </div>
-        ))}
-      </div>
+
+      {theyDoThis.length > 0 || onlyHere.length > 0 || unmeasured.length > 0 ? (
+        <div className="mt-6 space-y-4 border-t border-line pt-4">
+          {theyDoThis.length > 0 ? (
+            <div>
+              <p className="text-micro font-medium uppercase tracking-wide text-muted">
+                Where a competitor does something this site does not
+              </p>
+              <ul className="mt-2 space-y-2">
+                {theyDoThis.map((item) => (
+                  <li key={item.label} className="max-w-[62rem] text-meta text-ink">
+                    {item.label}.{' '}
+                    <span className="text-muted">
+                      {item.doers.length} of {reached.length} competitors {item.doers.length === 1 ? 'does' : 'do'} this: {item.doers.join('; ')}.
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {onlyHere.length > 0 ? (
+            <div>
+              <p className="text-micro font-medium uppercase tracking-wide text-muted">
+                Where this site already does something none of them does
+              </p>
+              <ul className="mt-2 space-y-1">
+                {onlyHere.map((item) => (
+                  <li key={item.label} className="text-meta text-ink">
+                    {item.label}. <span className="text-muted">Yes here, No on all {item.total}.</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {unmeasured.length > 0 ? (
+            <div>
+              <p className="text-micro font-medium uppercase tracking-wide text-muted">Missing information</p>
+              <ul className="mt-2 space-y-1">
+                {unmeasured.map((item) => (
+                  <li key={item.label} className="text-meta text-ink">
+                    {item.label}.{' '}
+                    <span className="text-muted">Not measured on: {item.who.join('; ')}.</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <p className="text-micro text-muted">
+            A cell is Yes, No or Not measured, and every one of them names the page it came from. Nothing here is scored or
+            ranked, and no competitor is called better or worse.
+          </p>
+        </div>
+      ) : null}
     </div>
   )
 }
