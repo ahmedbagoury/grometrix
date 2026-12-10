@@ -293,3 +293,40 @@ export function uniqueScreenshots(items: { sourceUrl: string | null }[]): Map<st
   })
   return seen
 }
+
+export interface PlannedAction {
+  order: number
+  band: 'NOW' | 'NEXT' | 'LATER'
+  text: string
+  sourceUrl: string | null
+  /** The finding this step closes, when the scan recorded one. */
+  finding: Finding | null
+}
+
+/**
+ * The plan, in three bands. A step's band comes from the saved priority of the
+ * finding it closes, never from a date: the scan records none, so none is shown.
+ * A step whose finding was dropped because its page was never read is dropped
+ * with it, so the plan cannot promise a fix for something unread.
+ */
+export function actionPlan(actions: ActionStep[], findings: Finding[], unread: Set<string>): PlannedAction[] {
+  const byCloses = new Map<string, Finding>()
+  for (const finding of findings) {
+    const key = clean(finding.closes).toLowerCase()
+    if (key && !byCloses.has(key)) byCloses.set(key, finding)
+  }
+  const planned: PlannedAction[] = []
+  for (const action of actions) {
+    const finding = byCloses.get(clean(action.text).toLowerCase()) ?? null
+    if (!finding && action.sourceUrl && unread.has(action.sourceUrl)) continue
+    const band: PlannedAction['band'] = finding
+      ? finding.priority === 'critical' || finding.priority === 'high'
+        ? 'NOW'
+        : finding.priority === 'medium'
+          ? 'NEXT'
+          : 'LATER'
+      : action.band || 'LATER'
+    planned.push({ order: action.order, band, text: action.text, sourceUrl: action.sourceUrl, finding })
+  }
+  return planned
+}
