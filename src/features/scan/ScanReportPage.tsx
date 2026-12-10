@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ReportBody, ReportIdentity, ReportNavigation, ReportPager, useReportSection } from './ReportBody'
+import { AuditReport } from './AuditReport'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Copy, ExternalLink, Link2, Trash2 } from 'lucide-react'
 import { useSession } from '@/app/session'
@@ -17,7 +17,6 @@ import { isUnknown, type ScanReport, type SiteScan } from '@/domain/scan'
  * the order to do it in. Every point carries the page it came from. No scores.
  */
 export function ScanReportPage() {
-  const nav = useReportSection()
   const { scanId } = useParams<{ scanId: string }>()
   const { repo } = useSession()
   const toast = useToast()
@@ -153,7 +152,7 @@ export function ScanReportPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-[1320px]">
       <PageHeader
         title="Website audit"
         breadcrumb={
@@ -221,13 +220,7 @@ export function ScanReportPage() {
         </CardBody>
       </Card>
 
-      <ReportIdentity name={scan.businessName} report={report} />
-      <ReportNavigation nav={nav} />
-      <div id="report-section-start" tabIndex={-1} className="scroll-mt-36 focus:outline-none">
-        <ReportBody report={report} section={nav.section} nav={nav}
-          onRetry={() => navigate(`/scan?url=${encodeURIComponent(report.finalUrl || report.url)}`)} />
-      </div>
-      <ReportPager nav={nav} />
+      <AuditReport name={scan.businessName} report={report} shareUrl={shareUrl || undefined} />
     </div>
   )
 }

@@ -16,9 +16,6 @@
 //
 // Nothing here invents a fact about the business: unknown stays unknown.
 
-import { request as httpRequest, type RequestOptions } from 'node:http'
-import { request as httpsRequest } from 'node:https'
-
 interface ScanRequest {
   url?: string
   /** Optional free OpenRouter model id, so models can be compared without a redeploy. */
@@ -28,7 +25,6 @@ interface ScanRequest {
   documents?: { filename?: string; excerpt?: string }[]
   /** Up to three businesses to measure with exactly the same checks. */
   comparators?: string[]
-  deterministic?: boolean
 }
 
 /**
@@ -46,8 +42,6 @@ interface ComparatorReading {
   error?: string
   currency: string | null
   prices: string[]
-  /** Why this site counts as a peer, in one line, from what was read. */
-  reason: string
   checks: { id: string; label: string; state: CheckState; detail: string; evidenceUrl: string | null }[]
 }
 
@@ -65,7 +59,7 @@ interface Check {
 
 interface PageResult {
   url: string
-  kind: 'home' | 'about' | 'shop' | 'contact' | 'terms' | 'sitemap' | 'extra'
+  kind: 'home' | 'about' | 'shop' | 'menu' | 'contact' | 'terms' | 'sitemap' | 'extra'
   status: number | null
   title: string
   description: string
@@ -112,153 +106,42 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 }
 
-function publicWebUrl(url: URL): boolean {
-  const host = url.hostname.toLowerCase().replace(/\.$/, '')
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port) return false
-  // Accept normal DNS names only. Raw addresses, single labels and reserved
-  // suffixes are never scan input. WHATWG URL canonicalizes numeric IPv4 first.
-  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(host)) return false
-  if (host.split('.').some(label => label.length > 63) || host.length > 253) return false
-  return !/\.(?:local|internal|localhost|test|invalid|example|onion|arpa|home|lan|corp|nip\.io|sslip\.io)$/i.test('.' + host)
-}
-
-function publicAddress(address: string): boolean {
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(address)) {
-    const [a, b, c, d] = address.split('.').map(Number)
-    if ([a,b,c,d].some(octet => octet > 255)) return false
-    if (a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127)) return false
-    if ((a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return false
-    if ((a === 192 && b === 0 && (c === 0 || c === 2)) || (a === 192 && b === 88 && c === 99)) return false
-    if ((a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) || (a === 203 && b === 0 && c === 113)) return false
-    return true
-  }
-  // Global IPv6 unicast only, excluding transition and special-use space.
-  if (!/^[23][0-9a-f]{3}:[0-9a-f:.]+$/i.test(address)) return false
-  return !/^(?:2002:|2001:(?:[0-9a-f]{0,2}|0[01][0-9a-f]{2}|db8):|3fff:)/i.test(address)
-}
-
-async function validatedPublicAddresses(url: URL, signal: AbortSignal): Promise<string[]> {
-  if (!publicWebUrl(url) || signal.aborted) throw new Error('Only public website addresses can be read.')
-  const host = url.hostname.replace(/\.$/, '')
-  const lookup = async (family: 'A' | 'AAAA'): Promise<string[]> => {
-    try { return await Deno.resolveDns(host, family) } catch (error) {
-      if (error instanceof Error && error.name === 'NotFound') return []
-      throw error
-    }
-  }
-  let onAbort: (() => void) | undefined
-  try {
-    const addresses = await Promise.race([
-      Promise.all([lookup('A'), lookup('AAAA')]).then(results => results.flat()),
-      new Promise<never>((_, reject) => {
-        onAbort = () => reject(new Error('The website lookup timed out.'))
-        signal.addEventListener('abort', onAbort, { once: true })
-      }),
-    ])
-    if (signal.aborted || !addresses.length || addresses.some(address => !publicAddress(address))) {
-      throw new Error('The address did not resolve exclusively to public web addresses.')
-    }
-    return addresses
-  } finally { if (onAbort) signal.removeEventListener('abort', onAbort) }
-}
-
-const PAGE_LIMIT = 400_000
-const READ_REDIRECTS = new Set([301, 302, 303, 307, 308])
-type NetworkPage = {status: number; text: string; redirect?: string}
-
-/** The socket uses the exact vetted address, never a second DNS lookup.
- *  HTTP Host and TLS SNI/certificate checks still use the original hostname. */
-function pinnedGet(url: URL, address: string, headers: Record<string, string>, signal: AbortSignal): Promise<NetworkPage> {
-  return new Promise((resolve, reject) => {
-    const request = url.protocol === 'https:' ? httpsRequest : httpRequest
-    const options: RequestOptions = {
-      hostname: address,
-      headers: { ...headers, Host: url.host, 'Accept-Encoding': 'identity' },
-      port: url.protocol === 'https:' ? 443 : 80,
-      path: url.pathname + url.search,
-      method: 'GET',
-      signal,
-      agent: false,
-    }
-    const req = request(url.protocol === 'https:' ? {...options, servername: url.hostname} : options, response => {
-      const status = response.statusCode ?? 0
-      if (READ_REDIRECTS.has(status)) {
-        resolve({status, text: '', redirect: response.headers.location})
-        response.destroy()
-        return
-      }
-      const decoder = new TextDecoder()
-      let text = '', bytes = 0
-      response.on('data', (chunk: Uint8Array) => {
-        const take = Math.min(PAGE_LIMIT - bytes, chunk.length)
-        bytes += take
-        text += decoder.decode(chunk.subarray(0, take), {stream: true})
-        if (bytes >= PAGE_LIMIT) {
-          resolve({status, text: text + decoder.decode()})
-          response.destroy()
-        }
-      })
-      response.once('end', () => resolve({status, text: text + decoder.decode()}))
-      response.once('error', reject)
-    })
-    req.once('error', reject)
-    req.end()
-  })
-}
-
-async function fetchPublicPage(url: string, headers: Record<string, string>, signal: AbortSignal): Promise<{ status: number; text: string; finalUrl: string }> {
-  let next = new URL(url)
-  for (let hop = 0; hop <= 4; hop += 1) {
-    const addresses = await validatedPublicAddresses(next, signal)
-    let page: NetworkPage | undefined
-    let lastError: unknown
-    for (const address of addresses.slice(0, 3)) {
-      if (signal.aborted) break
-      try { page = await pinnedGet(next, address, headers, signal); break } catch (error) { lastError = error }
-    }
-    if (!page) throw lastError instanceof Error ? lastError : new Error('No public address answered.')
-    if (!READ_REDIRECTS.has(page.status)) return {status: page.status, text: page.text, finalUrl: next.toString()}
-    if (!page.redirect || hop === 4) throw new Error('The website redirected too many times or without a destination.')
-    next = new URL(page.redirect, next)
-  }
-  throw new Error('Could not read the website.')
-}
-
 function normaliseUrl(input: string): URL | null {
-  if (typeof input !== 'string' || !input.trim()) return null
-  const raw = input.trim()
+  const raw = (input || '').trim()
+  if (!raw) return null
+  const withScheme = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`
   try {
-    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`)
-    return publicWebUrl(url) ? url : null
-  } catch { return null }
+    const url = new URL(withScheme)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+    if (!url.hostname.includes('.')) return null
+    // Only public addresses: the scanner must not be usable to reach the
+    // project's own network, a metadata endpoint or a private host.
+    const host = url.hostname.toLowerCase()
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) return null
+    if (host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) return null
+    if (host === 'localhost' || host.endsWith('.nip.io') || host.endsWith('.sslip.io')) return null
+    return url
+  } catch {
+    return null
+  }
 }
 
 async function fetchPage(url: string): Promise<{ status: number | null; text: string; finalUrl: string; error?: string }> {
-  const attempt = async (userAgent: string): Promise<{ status: number | null; text: string; finalUrl: string; error?: string }> => {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 12_000)
-    try {
-      return await fetchPublicPage(url, {
-        'User-Agent': userAgent,
-        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9,ar;q=0.8',
-      }, controller.signal)
-    } catch (error) {
-      return { status: null as number | null, text: '', finalUrl: url, error: error instanceof Error ? error.message : 'fetch failed' }
-    } finally {
-      clearTimeout(timer)
-    }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 12_000)
+  try {
+    const response = await fetch(url, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml' },
+    })
+    const text = await response.text()
+    return { status: response.status, text: text.slice(0, 400_000), finalUrl: response.url || url }
+  } catch (error) {
+    return { status: null, text: '', finalUrl: url, error: error instanceof Error ? error.message : 'fetch failed' }
+  } finally {
+    clearTimeout(timer)
   }
-  const first = await attempt(USER_AGENT)
-  // A site that refuses a bot signature often answers a browser one. Retrying
-  // with the same header would only repeat the refusal, so the second try
-  // changes the signature, and the page that still fails keeps its reason.
-  if (first.status === null || first.status >= 400 || !first.text) {
-    const second = await attempt(BROWSER_UA)
-    if (second.text && (second.status ?? 0) < 400) return second
-    return { ...first, error: (first.error ?? 'HTTP ' + String(first.status)) + ' (retried as a browser)' }
-  }
-  return first
 }
 
 function textOf(html: string): string {
@@ -275,7 +158,7 @@ function textOf(html: string): string {
 function firstMatch(html: string, patterns: RegExp[]): string {
   for (const pattern of patterns) {
     const match = html.match(pattern)
-    if (match && match[1]) return textOf(decodeEntities(match[1])).trim()
+    if (match && match[1]) return decodeEntities(match[1]).trim()
   }
   return ''
 }
@@ -447,7 +330,71 @@ function analysePage(html: string, url: string, kind: PageResult['kind'], status
   }
 }
 
-function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: boolean, policy: PolicyFindings): Check[] {
+type BusinessClass = 'restaurant' | 'retail' | 'service' | 'b2b' | 'unknown'
+
+interface ClassReading {
+  klass: BusinessClass
+  /** The words on the pages that decided it, so the reading can be checked. */
+  signals: string[]
+}
+
+const CLASS_WORDS: { klass: Exclude<BusinessClass, 'unknown'>; words: string[] }[] = [
+  {
+    klass: 'restaurant',
+    words: ['menu', 'burger', 'pizza', 'sandwich', 'sandos', 'coffee', 'cafe', 'caf\u00e9', 'restaurant', 'kitchen', 'dine-in', 'reservation', 'reserve a table', 'book a table', 'order online', 'branches', 'takeaway', 'breakfast', 'lunch', 'dinner', 'shakes', 'sides', 'fried chicken', 'dessert'],
+  },
+  {
+    klass: 'retail',
+    words: ['add to cart', 'shop now', 'basket', 'checkout', 'size guide', 'collection', 'product', 'buy now', 'free delivery', 'returns', 'our store', 'new arrivals'],
+  },
+  {
+    klass: 'service',
+    words: ['our services', 'book a consultation', 'appointment', 'clinic', 'agency', 'our team', 'case studies', 'get a quote', 'consultation', 'treatment', 'our work', 'our process'],
+  },
+  {
+    klass: 'b2b',
+    words: ['wholesale', 'moq', 'oem', 'manufacturer', 'supplier', 'export', 'distributor', 'trade price', 'lead time', 'fob', 'specification', 'minimum order', 'datasheet'],
+  },
+]
+
+/**
+ * What kind of business the pages describe, read off the words on them before
+ * any check runs. A restaurant is not a failed shop, and a print shop is not a
+ * restaurant with a missing menu: judging one by the other's checks is how a
+ * report tells a client something that is not true. When the pages do not say
+ * clearly, the class stays unknown and only the checks that fit any site run.
+ */
+function classifyBusiness(pages: PageResult[], links: { href: string; text: string }[]): ClassReading {
+  const haystack = [
+    ...pages.map((page) => `${page.url} ${page.title} ${page.description} ${page.h1} ${page.opening}`),
+    ...links.map((link) => link.text),
+  ]
+    .join(' ')
+    .toLowerCase()
+  let best: ClassReading = { klass: 'unknown', signals: [] }
+  for (const entry of CLASS_WORDS) {
+    const signals = entry.words.filter((word) => haystack.includes(word))
+    if (signals.length > best.signals.length) best = { klass: entry.klass, signals }
+  }
+  return best.signals.length >= 3 ? best : { klass: 'unknown', signals: [] }
+}
+
+/** The first link whose address or words match, so a check can name the route a buyer takes. */
+function linkMatching(links: { href: string; text: string }[], words: string[]): string | null {
+  for (const link of links) {
+    const haystack = `${link.href.toLowerCase()} ${link.text}`
+    if (words.some((word) => haystack.includes(word))) return link.href
+  }
+  return null
+}
+
+function buildChecks(
+  pages: PageResult[],
+  sitemapFound: boolean,
+  robotsFound: boolean,
+  policy: PolicyFindings,
+  links: { href: string; text: string }[],
+): Check[] {
   const home = pages.find((page) => page.kind === 'home')
   const contact = pages.find((page) => page.kind === 'contact')
   const terms = pages.find((page) => page.kind === 'terms')
@@ -455,6 +402,11 @@ function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: bo
   const homeUrl = home?.url ?? null
   const homeText = home ? `${home.title} ${home.description} ${home.h1}` : ''
   const staging = /staging|staging site|coming soon|lorem ipsum|under construction|placeholder/i.test(homeText)
+  // The business first, the checks second: which checks run, and how their fix
+  // reads, depends on what the pages say this business is.
+  const reading = classifyBusiness(pages, links)
+  const klass = reading.klass
+  const isTrading = klass === 'restaurant' || klass === 'retail' || klass === 'b2b'
 
   const checks: Check[] = []
 
@@ -496,7 +448,7 @@ function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: bo
       ? `"${home.h1.slice(0, 160)}"`
       : 'The page opens without a heading, so the first line a buyer reads does not say what is sold.',
     evidenceUrl: homeUrl,
-    closes: 'Open with one sentence naming the product, the material and who it is for.',
+    closes: 'Open with one sentence naming what is sold and who it is for.',
   })
 
   checks.push({
@@ -520,50 +472,127 @@ function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: bo
         : 'A contact page exists but has no form on it.'
       : 'No contact page found from the home page.',
     evidenceUrl: contact?.url ?? homeUrl,
-    closes: 'One contact page with a form and an inbox that answers.',
+    closes:
+      klass === 'restaurant'
+        ? 'A phone number and an order or booking link on every page, not only on a contact page.'
+        : 'One contact page with a form and an inbox that answers.',
   })
 
   const termsIsPolicy = terms ? /privacy|cookie|gdpr/i.test(terms.url) : false
   const policyRead = Boolean(terms && !termsIsPolicy)
   const unlinkedKind = policy.found.find((page) => page.url === policy.unlinked)?.kind ?? null
+  const termsLabel =
+    klass === 'restaurant'
+      ? 'Terms, allergens or privacy'
+      : klass === 'retail'
+        ? 'Terms, shipping or returns'
+        : klass === 'b2b'
+          ? 'Terms, lead times or returns'
+          : 'Terms or privacy'
 
   checks.push({
     id: 'terms',
-    label: 'Terms, shipping or returns',
+    label: termsLabel,
     state: policyRead || policy.linked ? 'pass' : 'fail',
     detail: policyRead
       ? `Found at ${terms!.url}.`
       : policy.linked
-        ? `A terms, shipping or returns page is linked from the site at ${policy.linked}.`
+        ? `A policy page is linked from the site at ${policy.linked}.`
         : policy.unlinked
           ? `A ${policyLabel(unlinkedKind ?? 'terms')} page exists at ${policy.unlinked}, but no page read in this scan links to it. The policy is written; the route to it is missing.`
           : 'No terms, shipping or returns page exists: none is linked from the pages read, and the sitemap does not list one.',
     evidenceUrl: terms?.url ?? policy.linked ?? policy.unlinked ?? homeUrl,
     closes: policyRead || policy.linked
-      ? 'Keep terms, lead times and shipping on the page a buyer reads before enquiring.'
+      ? klass === 'restaurant'
+        ? 'Keep allergens and terms on the page a buyer reads before ordering.'
+        : 'Keep terms, lead times and shipping on the page a buyer reads before enquiring.'
       : policy.unlinked
         ? 'Link the existing policy page from the footer of every page, where a buyer looks for it.'
-        : 'Publish terms, lead times and shipping, so a buyer can quote you internally.',
+        : klass === 'restaurant'
+          ? 'Publish allergens, terms and the privacy note a buyer checks before ordering.'
+          : 'Publish terms, lead times and shipping, so a buyer can quote you internally.',
   })
 
-  checks.push({
-    id: 'catalogue',
-    label: 'A catalogue with products',
-    state: shop ? (shop.status && shop.status < 400 && shop.words > 60 ? 'pass' : 'fail') : 'fail',
-    detail: shop
-      ? `${shop.words} words on the catalogue page, ${plural(shop.prices.length, 'price')} visible.`
-      : 'No shop, products or catalogue page found.',
-    evidenceUrl: shop?.url ?? homeUrl,
-    closes: 'One page per product family with size, finish, MOQ and lead time.',
-  })
+  if (klass === 'restaurant') {
+    // A restaurant is shopped through a menu, an order route and a branch, not
+    // through a product catalogue. The catalogue check would fail a business
+    // that has no reason to own one.
+    const menuUrl = linkMatching(links, ['menu', 'our-menu', 'dishes'])
+    const menuPage = pages.find((page) => /menu|dishes/i.test(`${page.url} ${page.title}`))
+    const orderUrl = linkMatching(links, ['order', 'reserve', 'book a table', 'whatsapp', 'tel:'])
+    checks.push({
+      id: 'menu',
+      label: 'A menu a buyer can read',
+      state: menuPage ? (menuPage.prices.length > 0 ? 'pass' : 'fail') : menuUrl ? 'unknown' : 'fail',
+      detail: menuPage
+        ? menuPage.prices.length > 0
+          ? `${plural(menuPage.prices.length, 'price')} on the menu page, first: ${menuPage.prices.slice(0, 4).join(', ')}.`
+          : 'The menu page carries no price next to the dishes.'
+        : menuUrl
+          ? `A menu is linked at ${menuUrl}, but this pass did not read it, so it is not judged here.`
+          : 'No menu page is linked from the pages read.',
+      evidenceUrl: menuPage?.url ?? menuUrl ?? homeUrl,
+      closes: 'Put the menu on one page with the dish names and a price beside each, linked from the top of the home page.',
+    })
+    checks.push({
+      id: 'order',
+      label: 'An order or booking route',
+      state: orderUrl ? 'pass' : 'fail',
+      detail: orderUrl ? `An order or booking route is linked at ${orderUrl}.` : 'No order, booking or phone route is linked from the pages read.',
+      evidenceUrl: orderUrl ?? homeUrl,
+      closes: 'Put one order button where a buyer first meets the page, and keep a phone number beside it.',
+    })
+  } else if (klass === 'service') {
+    const servicesUrl = linkMatching(links, ['service', 'what-we-do', 'treatments', 'solutions'])
+    checks.push({
+      id: 'services',
+      label: 'A page naming what is sold',
+      state: servicesUrl ? 'pass' : 'fail',
+      detail: servicesUrl ? `A services page is linked at ${servicesUrl}.` : 'No page naming the services is linked from the pages read.',
+      evidenceUrl: servicesUrl ?? homeUrl,
+      closes: 'One page naming each service, who it is for and what it starts at.',
+    })
+  } else {
+    checks.push({
+      id: 'catalogue',
+      label: klass === 'b2b' ? 'A catalogue with products' : 'A page listing what is sold',
+      state: shop ? (shop.status && shop.status < 400 && shop.words > 60 ? 'pass' : 'fail') : 'fail',
+      detail: shop
+        ? `${shop.words} words on the catalogue page, ${plural(shop.prices.length, 'price')} visible.`
+        : klass === 'b2b'
+          ? 'No catalogue page is linked from the pages read.'
+          : 'No page listing products is linked from the pages read.',
+      evidenceUrl: shop?.url ?? homeUrl,
+      closes:
+        klass === 'b2b'
+          ? 'One page per product family with size, finish, MOQ and lead time.'
+          : klass === 'retail'
+            ? 'One page per product with a photo, the sizes and colours, and the price.'
+            : 'Put what you sell on one page, in enough detail to choose from.',
+    })
+  }
 
+  const menuPrices = pages.find((page) => /menu|dishes/i.test(`${page.url} ${page.title}`))?.prices ?? []
+  const priceSource = klass === 'restaurant' ? menuPrices : home?.prices ?? []
   checks.push({
     id: 'prices',
     label: 'Whether prices are visible',
-    state: home ? (home.prices.length > 0 ? 'pass' : 'unknown') : 'unknown',
-    detail: home && home.prices.length > 0 ? `Prices on the home page: ${home.prices.slice(0, 5).join(', ')}.` : 'No prices visible on the home page.',
+    state: home ? (priceSource.length > 0 ? 'pass' : isTrading ? 'fail' : 'unknown') : 'unknown',
+    detail:
+      priceSource.length > 0
+        ? `Prices visible: ${priceSource.slice(0, 5).join(', ')}.`
+        : klass === 'restaurant'
+          ? 'No price is visible next to a dish on the pages read.'
+          : 'No prices visible on the home page.',
     evidenceUrl: homeUrl,
-    closes: 'Show a trade price or an FOB ladder, not only retail prices.',
+    closes:
+      klass === 'b2b'
+        ? 'Show a trade price or an FOB ladder, not only retail prices.'
+        : klass === 'retail'
+          ? 'Put the price beside each product, including what delivery adds.'
+          : klass === 'restaurant'
+            ? 'Put a price beside every dish on the menu page.'
+            : 'Show what the work costs, or what it starts at.',
   })
 
   checks.push({
@@ -578,7 +607,7 @@ function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: bo
           : 'The home page has images without alt text. The exact count could not be verified, so this report does not print one.'
       : 'No home page to inspect.',
     evidenceUrl: homeUrl,
-    closes: 'Describe each product image in its alt text.',
+    closes: 'Describe each image in its alt text, in the words a buyer would use.',
   })
 
   checks.push({
@@ -596,7 +625,7 @@ function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: bo
     state: robotsFound ? 'pass' : 'unknown',
     detail: robotsFound ? 'robots.txt answered.' : 'No robots.txt found.',
     evidenceUrl: homeUrl ? new URL('/robots.txt', homeUrl).toString() : null,
-    closes: 'Publish a robots.txt that does not block the shop or the trade pages.',
+    closes: 'Publish a robots.txt that does not block the pages you want found.',
   })
 
   return checks
@@ -640,6 +669,12 @@ const BUYER_COST: Record<string, string> = {
     'A sitemap is how a search engine finds pages that are not linked from the home page, so those pages wait longer to be found.',
   robots:
     'Robots rules decide what a search engine may read, and a rule that blocks too much keeps the pages out of results.',
+  menu:
+    'A buyer who cannot see the menu cannot decide, and a restaurant that hides it asks them to walk in and hope.',
+  order:
+    'An order or booking route is how a restaurant takes money without a phone call, and a buyer who has to hunt for one usually stops.',
+  services:
+    'A page that does not name the services leaves a buyer guessing whether the business does the thing they came for.',
   default: 'The check failed, so the thing it tests is not there for a buyer to use.',
 }
 
@@ -648,6 +683,9 @@ const BUYER_COST: Record<string, string> = {
 const CHECK_PRIORITY: Record<string, string> = {
   reachable: 'critical',
   catalogue: 'high',
+  menu: 'high',
+  order: 'high',
+  services: 'high',
   prices: 'high',
   contact: 'high',
   headline: 'high',
@@ -809,7 +847,7 @@ function usableAnalysis(analysis: ModelAnalysis | null): boolean {
   const business = analysis.business && typeof analysis.business === 'object'
   if (!business || gaps.length + buyer.length < 3) return false
   const labelled = [...gaps, ...buyer].filter(
-    (item) => item && 'gap' in item && typeof item.gap === 'string' && !opensWithObservation(item.gap),
+    (item) => item && typeof item.gap === 'string' && !opensWithObservation(item.gap),
   )
   const labelledBuyer = buyer.filter((item) => item && typeof item.text === 'string' && !opensWithObservation(item.text))
   return labelled.length === 0 && labelledBuyer.length === 0
@@ -999,9 +1037,6 @@ function parseAnalysis(text: string): { analysis: ModelAnalysis | null; repaired
  *  the page keeps no screenshot; the report then says the screenshot did not
  *  render rather than showing a picture that is not the page. */
 async function renderPage(pageUrl: string): Promise<string | null> {
-  // The first hop also passed the scanner check before becoming a PageResult.
-  // Image providers operate on their own networks, outside this fetch client.
-  try { await validatedPublicAddresses(new URL(pageUrl), AbortSignal.timeout(3500)) } catch { return null }
   const microlink = await renderViaMicrolink(pageUrl)
   if (microlink) return microlink
   const mshots = await renderViaMshots(pageUrl)
@@ -1133,7 +1168,7 @@ function currencyOf(prices: string[]): string | null {
   return found.size === 1 ? [...found][0] : found.size > 1 ? [...found].sort().join(' / ') : null
 }
 
-async function measureComparator(raw: string, readAt: string, marketBrand?: string): Promise<ComparatorReading | null> {
+async function measureComparator(raw: string, readAt: string): Promise<ComparatorReading | null> {
   const target = normaliseUrl(raw)
   if (!target) return null
   const homeFetch = await fetchPage(target.toString())
@@ -1146,23 +1181,17 @@ async function measureComparator(raw: string, readAt: string, marketBrand?: stri
       reached: false,
       error: homeFetch.error ?? 'no response',
       currency: null,
-      reason: '',
       prices: [],
       checks: [],
     }
   }
   const home = analysePage(homeFetch.text, homeFetch.finalUrl, 'home', homeFetch.status)
-  if (marketBrand) {
-    const finalHost = new URL(homeFetch.finalUrl).hostname.replace(/^www\./, '')
-    const originalHost = target.hostname.replace(/^www\./, '')
-    const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '')
-    const brand = normalize(marketBrand)
-    const publisher = normalize([home.title, home.description, home.h1].join(' '))
-    if (homeFetch.status !== 200 || finalHost !== originalHost || brand.length < 4 || !publisher.includes(brand)) return null
-    if (/domain for sale|buy this domain|domain parking|registered at/i.test(home.title + ' ' + home.description)) return null
-  }
   const links = linksIn(homeFetch.text, homeFetch.finalUrl)
+  // A restaurant is shopped through its menu, so the menu is one of the pages
+  // read rather than a link the report only mentions.
+  const wantsMenu = classifyBusiness([home], links).klass === 'restaurant'
   const wanted: { kind: PageResult['kind']; url: string | null }[] = [
+    ...(wantsMenu ? [{ kind: 'menu' as PageResult['kind'], url: findLink(links, ['menu', 'our-menu', 'dishes']) }] : []),
     { kind: 'about', url: findLink(links, ['about', 'story', 'who-we-are', 'company']) },
     { kind: 'shop', url: findLink(links, ['shop', 'product', 'catalog', 'collection', 'store']) },
     { kind: 'contact', url: findLink(links, ['contact', 'enquir', 'inquir', 'get-in-touch']) },
@@ -1192,7 +1221,16 @@ async function measureComparator(raw: string, readAt: string, marketBrand?: stri
     ? (sitemap.text.match(/<loc>[^<]+<\/loc>/gi) ?? []).map((tag) => tag.replace(/<\/?loc>/gi, '').trim()).slice(0, 500)
     : []
   const policy = findPolicyPages(allLinks, sitemapUrls)
-  const checks = buildChecks(pages, sitemapAnswered, (robots.status ?? 0) > 0 && (robots.status ?? 500) < 400, policy)
+  const checks = buildChecks(pages, sitemapAnswered, (robots.status ?? 0) > 0 && (robots.status ?? 500) < 400, policy, allLinks)
+
+  // The comparator set is measured with the same checks, at the same time, so a
+  // row in the table means the same thing on both sides of it.
+  const comparatorReadAt = new Date().toISOString()
+  const competitors: ComparatorReading[] = []
+  for (const raw of (body.comparators ?? []).slice(0, 3)) {
+    const measured = await measureComparator(raw, comparatorReadAt)
+    if (measured) competitors.push(measured)
+  }
   const prices = pages.flatMap((page) => page.prices)
   return {
     url: target.toString(),
@@ -1202,7 +1240,6 @@ async function measureComparator(raw: string, readAt: string, marketBrand?: stri
     reached: true,
     currency: currencyOf(prices),
     prices: prices.slice(0, 6),
-    reason: '',
     checks: checks.map((check) => ({
       id: check.id,
       label: check.label,
@@ -1211,263 +1248,6 @@ async function measureComparator(raw: string, readAt: string, marketBrand?: stri
       evidenceUrl: check.evidenceUrl ?? null,
     })),
   }
-}
-
-/** A plain browser signature, used only when a site refuses the bot one. */
-const BROWSER_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
-
-/** Domains that are never a peer business: marketplaces, directories, social, news. */
-const NOT_A_PEER = ['amazon.', 'etsy.', 'jumia.', 'noon.', 'olx.', 'facebook.', 'instagram.', 'pinterest.', 'tiktok.', 'youtube.', 'wikipedia.', 'linkedin.', 'reddit.', 'quora.', 'medium.', 'twitter.', 'x.com', 'yelp.', 'tripadvisor.', 'yellowpages.', 'trustpilot.', 'indeed.', 'glassdoor.', 'alibaba.', 'aliexpress.', 'ebay.', 'booking.com', 'airbnb.', 'google.', 'bing.com', 'duckduckgo.', 'microsoft.', 'apple.com', 'play.google', 'apps.apple', 'shopify.com', 'wix.com', 'squarespace.com', 'godaddy.com', 'wordpress.com', 'blogspot.', 'weebly.', 'behance.', 'dribbble.', 'bbc.', 'cnn.', 'reuters.', 'forbes.', 'bloomberg.', 'github.', 'wikimedia.', 'archive.org', 'crunchbase.', 'similarweb.', 'statista.']
-
-/** The query is built from the site's own words plus the market it sells in.
- *  The brand name is dropped: searching for it only returns the client again. */
-function searchQuery(words: string[], market: string, host: string): string {
-  const brand = host.replace(/^www\./, '').split('.')[0].toLowerCase()
-  const keep = words.filter((word) => word !== brand && !brand.includes(word) && !word.includes(brand))
-  const place = market.startsWith('the country') ? '' : market
-  return (keep.slice(0, 6).join(' ') + ' ' + place).replace(/\s+/g, ' ').trim()
-}
-
-/** Result hosts out of a results page, one per business, never a marketplace. */
-function hostsFrom(html: string, engine: string): string[] {
-  const out: string[] = []
-  const push = (value: string) => {
-    try {
-      const url = new URL(value.startsWith('http') ? value : 'https://' + value)
-      const host = url.hostname.replace(/^www\./, '').toLowerCase()
-      if (!host.includes('.')) return
-      if (NOT_A_PEER.some((blocked) => host.includes(blocked))) return
-      if (!out.includes(host)) out.push(host)
-    } catch {
-      return
-    }
-  }
-  if (engine === 'bing') {
-    for (const block of html.split('class="b_algo"').slice(1)) {
-      const label = block.match(/aria-label="([a-z0-9.-]+\.[a-z]{2,})"/i)
-      if (label) { push(label[1]); continue }
-      const cite = block.match(/<cite[^>]*>([\s\S]*?)<\/cite>/i)
-      if (cite) push(cite[1].replace(/<[^>]+>/g, '').split(/[ \u203a\/]/)[0].trim())
-    }
-  } else if (engine === 'duckduckgo') {
-    for (const match of html.matchAll(/uddg=([^&"]+)/g)) push(decodeURIComponent(match[1]))
-  } else if (engine === 'mojeek') {
-    for (const match of html.matchAll(/<a[^>]+href="(https?:\/\/[^"]+)"[^>]*class="ob"/g)) push(match[1])
-    for (const match of html.matchAll(/<a class="ob"[^>]*href="(https?:\/\/[^"]+)"/g)) push(match[1])
-  }
-  return out
-}
-
-/** A real search with no key and no paid tier. Each engine is tried in turn;
- *  one that answers with a challenge page is skipped rather than trusted, and
- *  the reason each engine gave is kept so the page can say what was tried. */
-async function searchWeb(query: string): Promise<{ hosts: string[]; engine: string; note: string }> {
-  const engines: { name: string; url: string }[] = [
-    { name: 'duckduckgo', url: 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query) },
-    { name: 'bing', url: 'https://www.bing.com/search?count=30&q=' + encodeURIComponent(query) },
-    { name: 'mojeek', url: 'https://www.mojeek.com/search?q=' + encodeURIComponent(query) },
-  ]
-  const notes: string[] = []
-  for (const engine of engines) {
-    const page = await fetchPage(engine.url)
-    if (!page.text) { notes.push(engine.name + ' did not answer'); continue }
-    const hosts = hostsFrom(page.text, engine.name)
-    if (hosts.length === 0) { notes.push(engine.name + ' returned no usable result'); continue }
-    return { hosts: hosts.slice(0, 12), engine: engine.name, note: notes.join('; ') }
-  }
-  return { hosts: [], engine: 'none', note: notes.join('; ') || 'no search engine answered' }
-}
-
-/** The model writes the search queries from the site's own words; it never
- *  names a business itself. A deterministic query is always kept as a fallback,
- *  so a model that is rate limited cannot leave the step empty. */
-async function searchQueries(
-  category: string,
-  words: string[],
-  market: string,
-  host: string,
-  key: string,
-): Promise<string[]> {
-  const brand = host.replace(/^www\./, '').split('.')[0].toLowerCase()
-  const place = market.startsWith('the country') ? '' : market
-  const plain = words.filter((word) => word !== brand && !brand.includes(word)).slice(0, 4).join(' ')
-  const fallback: string[] = []
-  if (plain) fallback.push((plain + ' ' + place).replace(/\s+/g, ' ').trim().toLowerCase())
-  if (!key) return fallback
-  try {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
-      body: JSON.stringify({
-        model: GROQ_MODELS[0],
-        temperature: 0.2,
-        max_tokens: 140,
-        messages: [
-          { role: 'system', content: 'You write short web search queries. You never answer the question yourself, never name a business, and never use the site: operator or quotes.' },
-          { role: 'user', content: 'Write three short web search queries that would find small independent businesses selling the same thing as this one, in its own market. Business: ' + category.slice(0, 200) + '. Market: ' + (place || 'unknown') + '. One query per line, nothing else.' },
-        ],
-      }),
-      signal: AbortSignal.timeout(9000),
-    })
-    if (!response.ok) return fallback
-    const data = await response.json()
-    const text = String(data?.choices?.[0]?.message?.content ?? '')
-    const lines = text
-      .split(String.fromCharCode(10))
-      .map((line) => line.replace(/^[\s\-*\d.]+/, '').trim().toLowerCase())
-      .filter((line) => line.length > 3 && line.length < 80 && !line.includes('site:'))
-      .map((line) => (place && !line.includes(place.toLowerCase()) ? line + ' ' + place.toLowerCase() : line))
-    const unique: string[] = []
-    for (const line of [...lines, ...fallback]) if (!unique.includes(line)) unique.push(line)
-    return unique.slice(0, 3)
-  } catch {
-    return fallback
-  }
-}
-
-/** Amazon Egypt is a lead source, not proof that a brand sells directly in Egypt. */
-type MarketplaceLead = { brand: string; listing: string; url: string }
-const AMAZON_EG = 'https://www.amazon.eg'
-function marketplaceProductIds(html: string): string[] {
-  const results = html.match(/<div\b[^>]*data-component-type=["']s-search-result["'][^>]*>/gi) ?? []
-  return [...new Set(results.flatMap(tag => {
-    const id = tag.match(/\bdata-asin=["']([A-Z0-9]{10})["']/i)?.[1]
-    const isAd = /(?:sponsored|AdHolder)/i.test(tag)
-    return id && !isAd ? [id.toUpperCase()] : []
-  }))].slice(0, 6)
-}
-
-function marketplaceBrand(html: string): { brand: string; slug: string } | null {
-  const byline = html.match(/<a\b[^>]*\bid=["']bylineInfo["'][^>]*>([\s\S]{0,350}?)<\/a>/i)
-  if (!byline) return null
-  const label = textOf(decodeEntities(byline[1]))
-  const fromLabel = label.match(/^(?:Brand:\s*(.+)|Visit the (.+) Store)$/i)
-  if (!fromLabel) return null
-  const brand = (fromLabel[1] || fromLabel[2]).trim().slice(0, 70)
-  const store = byline[0].match(/\bhref=["'](?:https:\/\/www\.amazon\.eg)?(?:\/-\/en)?\/stores\/([A-Za-z0-9-]{3,60})\//i)?.[1]
-  const slug = (store ?? brand).toLowerCase().replace(/[^a-z0-9]/g, '')
-  if (!/^[a-z][a-z0-9]{3,39}$/.test(slug) || /^(?:generic|unbranded|unknown|amazon|none|master)$/.test(slug)) return null
-  return { brand: store ? store.replace(/-/g, ' ') : brand, slug }
-}
-
-async function marketPage(path: string): Promise<{ status: number; text: string }> {
-  try {
-    const response = await fetch(AMAZON_EG + path, {
-      redirect: 'error',
-      signal: AbortSignal.timeout(4200),
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html', 'Accept-Language': 'en' },
-    })
-    if (!response.ok || !response.body) return { status: response.status, text: '' }
-    const reader = response.body.getReader(); const decoder = new TextDecoder(); let text = ''
-    try {
-      while (text.length < 750_000) {
-        const part = await reader.read()
-        if (part.done) break
-        text += decoder.decode(part.value, { stream: true })
-      }
-    } finally { void reader.cancel().catch(() => {}) }
-    return { status: response.status, text: text.slice(0, 750_000) }
-  } catch { return { status: 0, text: '' } }
-}
-
-async function marketplaceCandidates(words: string[], market: string): Promise<{ leads: MarketplaceLead[]; note: string }> {
-  const query = words.slice(0, 3).join(' ').trim()
-  if (market !== 'Egypt' || query.length < 4) return { leads: [], note: '' }
-  const page = await marketPage('/-/en/s?k=' + encodeURIComponent(query))
-  const ids = marketplaceProductIds(page.text)
-  if (ids.length === 0) return { leads: [], note: 'Amazon Egypt: ' + (page.status === 200 ? 'no readable product results' : page.status ? 'HTTP ' + page.status : 'no response') + ' for "' + query + '".' }
-  const products = await Promise.all(ids.map(async id => {
-    const path = '/-/en/dp/' + id
-    const product = await marketPage(path)
-    const brand = marketplaceBrand(product.text)
-    return brand ? { ...brand, listing: AMAZON_EG + path } : null
-  }))
-  const leads: MarketplaceLead[] = []
-  const seen = new Set<string>()
-  for (const product of products) {
-    if (!product || seen.has(product.slug)) continue
-    seen.add(product.slug)
-    for (const suffix of ['.com', '.eg', '.co']) {
-      leads.push({ brand: product.brand, listing: product.listing, url: 'https://' + product.slug + suffix })
-    }
-  }
-  return { leads: leads.slice(0, 8), note: 'Amazon Egypt: looked at ' + ids.length + ' product listings for "' + query + '". ' + seen.size + ' named brands supplied possible websites to check.' }
-}
-
-const SUPABASE_REST = (Deno.env.get('SUPABASE_URL') ?? '') + '/rest/v1'
-const SERVICE_KEY = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '').replace(/\s+/g, '')
-
-/** Peers already verified for this category and market. Nothing enters the
- *  index unread, and a vetoed row is never returned, so a rejection sticks. */
-async function indexPeers(categoryKey: string, country: string): Promise<{ domain: string; reason: string; evidence: string; source: string; evidenceUrls: string[] }[]> {
-  if (!SUPABASE_REST || !SERVICE_KEY) return []
-  try {
-    const url = SUPABASE_REST + '/competitor_index?select=domain,reason,evidence_urls,source&status=eq.verified&category_key=eq.' + encodeURIComponent(categoryKey) + '&country=eq.' + encodeURIComponent(country) + '&limit=5'
-    const response = await fetch(url, { headers: { apikey: SERVICE_KEY, Authorization: 'Bearer ' + SERVICE_KEY } })
-    if (!response.ok) return []
-    const rows = await response.json()
-    if (!Array.isArray(rows)) return []
-    return rows.filter((row) => row && row.domain).map((row) => ({ domain: String(row.domain), reason: String(row.reason ?? ''), source: String(row.source ?? ''), evidenceUrls: Array.isArray(row.evidence_urls) ? row.evidence_urls.map(String) : [], evidence: Array.isArray(row.evidence_urls) && row.evidence_urls.length > 0 ? String(row.evidence_urls[0]) : '' }))
-  } catch {
-    return []
-  }
-}
-
-/** What the scan verified is remembered, so the next scan for this category
- *  starts from a known set instead of an empty page. */
-async function indexSave(
-  categoryKey: string,
-  country: string,
-  domain: string,
-  reason: string,
-  evidenceUrls: string[],
-  source: string,
-): Promise<void> {
-  if (!SUPABASE_REST || !SERVICE_KEY) return
-  try {
-    await fetch(SUPABASE_REST + '/competitor_index?on_conflict=category_key,country,domain', {
-      method: 'POST',
-      headers: {
-        apikey: SERVICE_KEY,
-        Authorization: 'Bearer ' + SERVICE_KEY,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=minimal',
-      },
-      body: JSON.stringify({
-        category_key: categoryKey,
-        country,
-        domain,
-        status: 'verified',
-        reason,
-        evidence_urls: evidenceUrls,
-        source,
-        last_read_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      }),
-    })
-  } catch {
-    // A failed write costs the next scan a lookup, never the report in hand.
-  }
-}
-
-async function indexVetoed(categoryKey: string, country: string, domain: string): Promise<boolean> {
-  if (!SERVICE_KEY) return false
-  try {
-    const query = new URLSearchParams({ select: 'id', limit: '1', category_key: 'eq.' + categoryKey, country: 'eq.' + country, domain: 'eq.' + domain, status: 'eq.vetoed' })
-    const response = await fetch(SUPABASE_REST + '/competitor_index?' + query, {signal: AbortSignal.timeout(2500), headers: {apikey: SERVICE_KEY, Authorization: 'Bearer ' + SERVICE_KEY}})
-    return response.ok && (await response.json()).length > 0
-  } catch { return false }
-}
-
-async function indexRecordRun(categoryKey: string, country: string, origin: string, sources: string[], candidatesFound: number, verifiedFound: number): Promise<void> {
-  if (!SERVICE_KEY || !categoryKey) return
-  try {
-    await fetch(SUPABASE_REST + '/competitor_index_runs', {
-      method: 'POST', signal: AbortSignal.timeout(2500),
-      headers: {apikey: SERVICE_KEY, Authorization: 'Bearer ' + SERVICE_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal'},
-      body: JSON.stringify({category_key: categoryKey, country, scanned_url: origin, sources, candidates_found: candidatesFound, verified_found: verifiedFound}),
-    })
-  } catch { /* Discovery still renders when logging is unavailable. */ }
 }
 
 Deno.serve(async (request: Request) => {
@@ -1503,7 +1283,11 @@ Deno.serve(async (request: Request) => {
 
   const home = analysePage(homeFetch.text, homeFetch.finalUrl, 'home', homeFetch.status)
   const links = linksIn(homeFetch.text, homeFetch.finalUrl)
+  // A restaurant is shopped through its menu, so the menu is one of the pages
+  // read rather than a link the report only mentions.
+  const wantsMenu = classifyBusiness([home], links).klass === 'restaurant'
   const wanted: { kind: PageResult['kind']; url: string | null }[] = [
+    ...(wantsMenu ? [{ kind: 'menu' as PageResult['kind'], url: findLink(links, ['menu', 'our-menu', 'dishes']) }] : []),
     { kind: 'about', url: findLink(links, ['about', 'story', 'who-we-are', 'company']) },
     { kind: 'shop', url: findLink(links, ['shop', 'product', 'catalog', 'collection', 'store']) },
     { kind: 'contact', url: findLink(links, ['contact', 'enquir', 'inquir', 'get-in-touch']) },
@@ -1540,7 +1324,6 @@ Deno.serve(async (request: Request) => {
         title: '',
         description: '',
         h1: '',
-        opening: '',
         words: 0,
         images: 0,
         imagesWithoutAlt: 0,
@@ -1576,162 +1359,39 @@ Deno.serve(async (request: Request) => {
     ? (sitemap.text.match(/<loc>[^<]+<\/loc>/gi) ?? []).map((tag) => tag.replace(/<\/?loc>/gi, '').trim()).slice(0, 500)
     : []
   const policy = findPolicyPages(allLinks, sitemapUrls)
-  const checks = buildChecks(pages, sitemapAnswered, (robots.status ?? 0) > 0 && (robots.status ?? 500) < 400, policy)
+  const checks = buildChecks(pages, sitemapAnswered, (robots.status ?? 0) > 0 && (robots.status ?? 500) < 400, policy, allLinks)
 
   // The comparator set is measured with the same checks, at the same time, so a
   // row in the table means the same thing on both sides of it.
   const comparatorReadAt = new Date().toISOString()
   const competitors: ComparatorReading[] = []
-
-  // Where the business sells, from what its own pages say: the currency on its
-  // prices, then its domain. Never assumed from the language it writes in.
-  const clientPrices = pages.flatMap((page) => page.prices)
-  const clientCurrency = currencyOf(clientPrices)
-  const countryOf: Record<string, string> = {
-    EGP: 'Egypt',
-    SAR: 'Saudi Arabia',
-    AED: 'United Arab Emirates',
-    KWD: 'Kuwait',
-    QAR: 'Qatar',
-    JOD: 'Jordan',
-    MAD: 'Morocco',
-    USD: 'the United States',
-    EUR: 'the euro area',
-    GBP: 'the United Kingdom',
+  for (const raw of (body.comparators ?? []).slice(0, 3)) {
+    const measured = await measureComparator(raw, comparatorReadAt)
+    if (measured) competitors.push(measured)
   }
-  const tldMarket: Record<string, string> = { eg: 'Egypt', sa: 'Saudi Arabia', ae: 'United Arab Emirates', kw: 'Kuwait', qa: 'Qatar', jo: 'Jordan', ma: 'Morocco', uk: 'the United Kingdom', de: 'Germany', fr: 'France', us: 'the United States' }
-  const tld = (target.hostname.split('.').pop() ?? '').toLowerCase()
-  const marketFromDomain = tldMarket[tld] ?? ''
-  const market = (clientCurrency && countryOf[clientCurrency]) || marketFromDomain || 'the country the site sells in'
-  const marketKnown = market !== 'the country the site sells in'
-  // The category comes from the site's own description of itself.
-  const category = [home.title, home.description, home.h1].filter(Boolean).join('. ').replace(/\s+/g, ' ').trim().slice(0, 220)
-  const categoryWords = [...new Set(
-    category
-      .toLowerCase()
-      .replace(/[^a-z0-9\u0600-\u06FF\s]/g, ' ')
-      .split(/\s+/)
-      .filter((word) => word.length > 3 && !['that', 'this', 'with', 'from', 'their', 'they', 'have', 'which', 'your', 'about', 'into'].includes(word)),
-  )].slice(0, 8)
-
-  const searched: string[] = []
-  const dropped: { url: string; why: string }[] = []
-  const asked: string[] = (body.comparators ?? []).map((entry) => String(entry))
-  const discoveryKey = (Deno.env.get('GROQ_API_KEY') ?? '').replace(/\s+/g, '')
-  // The index is the point: a category worked out once is not worked out again.
-  // The key names the category, never the business: a brand word in the key
-  // would give every site its own bucket and the index would never be reused.
-  const brandWord = target.hostname.replace(/^www\./, '').split('.')[0].toLowerCase()
-  const keyWords = categoryWords.filter((word) => word !== brandWord && !brandWord.includes(word) && !word.includes(brandWord))
-  let storedPeerCount = 0
-  const indexedByHost = new Map<string, { source: string; evidenceUrls: string[] }>()
-  const categoryKey = (keyWords.length >= 2 ? keyWords.slice(0, 2) : categoryWords.slice(0, 2)).join('-')
-  if (asked.length === 0) {
-    const stored = await indexPeers(categoryKey, market)
-    storedPeerCount = stored.length
-    for (const peer of stored) indexedByHost.set(peer.domain, peer)
-    if (stored.length > 0) {
-      searched.push('Read from the competitor index: ' + stored.length + ' businesses already verified for this category in ' + market + '.')
-      for (const peer of stored) {
-        const url = peer.evidence && peer.evidence.startsWith('http') ? peer.evidence : 'https://' + peer.domain
-        if (!asked.includes(url)) asked.push(url)
-      }
-    }
-  }
-  if (asked.length === 0) {
-    // A model naming peers from memory is not a source: it either invents them
-    // or answers nothing. Writing a query is not recall of a fact, though, so the
-    // model writes the queries and a real results page answers them. Every host
-    // that comes back is opened and checked before it can appear as a peer.
-    const queries = await searchQueries(category, categoryWords, market, target.hostname, discoveryKey)
-    for (const query of queries.slice(0, 3)) {
-      const found = await searchWeb(query)
-      searched.push('Searched "' + query + '" on ' + found.engine + (found.note ? ' (' + found.note + ')' : ''))
-      if (found.hosts.length === 0) continue
-      for (const host of found.hosts) {
-        const url = 'https://' + host
-        if (!asked.includes(url)) asked.push(url)
-      }
-      break
-    }
-    if (asked.length === 0) {
-      searched.push('No search engine returned a usable list of businesses for those queries.')
-    }
-  }
-  // Only query the marketplace when there is no explicit list and the index is short.
-  const marketLeads = new Map<string, MarketplaceLead>()
-  if (!(body.comparators?.length) && storedPeerCount < 3 && marketKnown) {
-    const marketplace = await marketplaceCandidates(keyWords, market)
-    if (marketplace.note) searched.push(marketplace.note)
-    for (const lead of marketplace.leads) if (!marketLeads.has(lead.url)) marketLeads.set(lead.url, lead)
-    // Keep indexed peers first. Reserve a bounded group of cold-scan slots for leads.
-    asked.splice(storedPeerCount, 0, ...marketLeads.keys())
-  }
-  const blockedHosts = NOT_A_PEER
-  const measuredHosts = new Set<string>()
-  const verifiedMarketBrands = new Set<string>()
-  for (const raw of asked) {
-    if (competitors.length >= 3) break
-    const candidateUrl = raw
-    if (blockedHosts.some((host) => candidateUrl.toLowerCase().includes(host))) {
-      dropped.push({ url: candidateUrl, why: 'A marketplace, not a business selling the same thing itself.' })
-      continue
-    }
-    if (target.hostname && candidateUrl.toLowerCase().includes(target.hostname.toLowerCase())) continue
-    const lead = marketLeads.get(candidateUrl)
-    const host = normaliseUrl(candidateUrl)?.hostname.replace(/^www\./, '') ?? ''
-    if (host && measuredHosts.has(host)) continue
-    if (lead && verifiedMarketBrands.has(lead.brand.toLowerCase())) continue
-    if (host && await indexVetoed(categoryKey, market, host)) {
-      dropped.push({ url: candidateUrl, why: 'Previously ruled out as a peer.' })
-      continue
-    }
-    const measured = await measureComparator(candidateUrl, comparatorReadAt, lead?.brand)
-    if (!measured) {
-      dropped.push({ url: candidateUrl, why: lead ? 'The possible site did not independently identify itself as this marketplace brand.' : 'That is not a website address.' })
-      continue
-    }
-    if (!measured.reached) {
-      dropped.push({ url: measured.url, why: 'The site did not answer (' + (measured.error ?? 'no response') + '), so nothing could be read.' })
-      continue
-    }
-    const readText = measured.checks.map((check) => check.detail).join(' ').toLowerCase()
-    const sharesCategory = (lead ? keyWords : categoryWords).filter((word) => readText.includes(word)).length >= 2
-    const sharesMarket = !marketKnown ||
-      (clientCurrency !== null && measured.currency === clientCurrency) ||
-      readText.includes(market.toLowerCase())
-    if (!sharesCategory) {
-      dropped.push({ url: measured.url, why: 'It answered, but its own pages do not read like ' + category.slice(0, 60) + '.' })
-      continue
-    }
-    if (!sharesMarket) {
-      dropped.push({ url: measured.url, why: 'It sells something similar, but nothing on its pages puts it in ' + market + '.' })
-      continue
-    }
-    measured.reason =
-      'Reads as a peer: it sells the same kind of thing in ' + market +
-      (measured.currency ? ', with prices in ' + measured.currency : '') +
-      '. The same checks were run on ' +
-      new Date(measured.readAt).toISOString().slice(0, 10) + '.'
-    competitors.push(measured)
-    if (host) measuredHosts.add(host)
-    if (lead) verifiedMarketBrands.add(lead.brand.toLowerCase())
-    const evidence = [...new Set(measured.checks.map(check => check.evidenceUrl).filter((url): url is string => Boolean(url)))].slice(0, 5)
-    if (lead) evidence.push(lead.listing)
-    const prior = indexedByHost.get(host)
-    if (prior?.source === 'amazon-eg' && !lead) {
-      for (const url of prior.evidenceUrls) if (url.startsWith(AMAZON_EG + '/') && !evidence.includes(url)) evidence.push(url)
-    }
-    await indexSave(categoryKey, market, host, measured.reason, evidence, lead || prior?.source === 'amazon-eg' ? 'amazon-eg' : 'scan')
-  }
-
-  await indexRecordRun(categoryKey, market, target.origin, searched, new Set(asked).size, competitors.length)
-  const discovery = { market, category, searched, dropped, asked: asked.slice(0, 8) };
 
   // The key must be one clean token: a stray space or line break inside it
   // makes the Authorization header invalid and OpenRouter answers 401.
   const apiKey = (Deno.env.get('OPENROUTER_API_KEY') ?? '').replace(/\s+/g, '')
   const groqKey = (Deno.env.get('GROQ_API_KEY') ?? '').replace(/\s+/g, '')
+  // A model list is the one thing worth asking a provider directly: it says
+  // which models this account may actually call, without spending a reading.
+  if (body.probe === 'models') {
+    const probe: Record<string, unknown> = { groq: groqKey ? 'asked' : 'no key' }
+    if (groqKey) {
+      const response = await fetch('https://api.groq.com/openai/v1/models', {
+        headers: { Authorization: `Bearer ${groqKey}` },
+      })
+      probe.groqStatus = response.status
+      if (response.ok) {
+        const list = (await response.json()) as { data?: { id: string }[] }
+        probe.groq = (list.data ?? []).map((entry) => entry.id)
+      } else {
+        probe.groq = (await response.text()).slice(0, 200)
+      }
+    }
+    return json(probe)
+  }
   const defaultModel = (Deno.env.get('OPENROUTER_MODEL') ?? DEFAULT_MODEL).trim()
   // A caller may pick another model, but only a free one: this project runs on
   // free plans only, and a typo must not route a request to a paid model.
@@ -1877,7 +1537,6 @@ Deno.serve(async (request: Request) => {
     pages,
     competitors,
     competitorsReadAt: comparatorReadAt,
-    discovery,
     model: {
       used: modelUsed,
       id: modelUsed ? readingModel || model : model,

@@ -1,0 +1,236 @@
+.gx{
+  --paper:#FBFBF9; --surface:#FFFFFF; --ink:#111316; --ink-2:#3D434D; --muted:#6B7280;
+  --rule:#E4E2DB; --rule-2:#CFCCC2; --accent:#B3261E; --brand:#CCFF00; --tint:#F4F6E9;
+  --s1:8px; --s2:16px; --s3:24px; --s4:32px; --s5:48px; --s6:64px; --s7:96px;
+  --r-sm:8px; --r-md:12px; --r-lg:16px;
+}
+.gx *{box-sizing:border-box}
+.gx, .gx{margin:0;padding:0}
+.gx{background:var(--paper); color:var(--ink); font-family:Inter,-apple-system,"Segoe UI",Arial,sans-serif; font-size:16px; line-height:1.6; -webkit-font-smoothing:antialiased}
+.gx h1, .gx h2, .gx h3, .gx h4{margin:0; font-weight:600; letter-spacing:-0.02em}
+.gx p{margin:0}
+.gx a{color:inherit}
+.gx .label{font-size:12px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; color:var(--muted)}
+.gx .muted{color:var(--muted)}
+.gx .top{background:var(--paper)}
+.gx .top-in{max-width:1320px; margin:0 auto; padding:var(--s5) var(--s4) 0}
+.gx .hcard{background:var(--ink); border:1px solid var(--ink); border-radius:var(--r-lg); padding:var(--s4); display:flex; align-items:flex-end; justify-content:space-between; gap:var(--s4); flex-wrap:wrap}
+.gx .id{min-width:0}
+.gx .eyebrow{display:flex; align-items:center; gap:9px; font-size:12px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--brand); flex-wrap:wrap}
+.gx .eyebrow .maker{color:var(--brand); font-weight:700}
+.gx .eyebrow .sep{color:rgba(255,255,255,.45); font-weight:400}
+.gx .eyebrow .kind{color:rgba(255,255,255,.55); font-weight:600; white-space:nowrap}
+.gx .eyebrow .kind .sep{margin-right:9px}
+.gx .id h1{font-size:40px; line-height:1.05; letter-spacing:-.03em; margin-top:10px; max-width:24ch; color:#fff}
+.gx .id .meta{display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:8px; font-size:13px; color:rgba(255,255,255,.72)}
+.gx .id .meta a{color:rgba(255,255,255,.9); text-decoration:none; border-bottom:1px solid rgba(255,255,255,.3); display:inline-flex; align-items:center; gap:5px; padding-bottom:1px}
+.gx .id .meta a:hover{border-bottom-color:rgba(255,255,255,.7)}
+.gx .id .meta .dot{width:3px; height:3px; border-radius:50%; background:rgba(255,255,255,.35)}
+.gx .acts{display:flex; align-items:center; gap:12px; flex-shrink:0; padding-bottom:3px}
+.gx .copy{appearance:none; background:none; border:0; display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 6px; font:inherit; font-size:13px; font-weight:500; color:#93C5FD; cursor:pointer; border-radius:8px; white-space:nowrap}
+.gx .copy:hover{color:#fff; text-decoration:underline; text-underline-offset:4px}
+.gx .dl{appearance:none; display:inline-flex; align-items:center; gap:7px; min-height:36px; padding:0 14px; border-radius:8px; background:#fff; color:var(--ink); border:1px solid #fff; font:inherit; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap}
+.gx .dl:hover{background:#ECECE8; border-color:#ECECE8}
+.gx .copy:focus-visible, .gx .dl:focus-visible{outline:2px solid #93C5FD; outline-offset:2px}
+.gx .tabbar{padding:var(--s3) 0 0}
+.gx .tabs{display:flex; gap:4px; background:var(--paper); border:1px solid var(--rule); border-radius:var(--r-md); padding:4px; overflow-x:auto; max-width:100%}
+.gx .tab{font-size:13px; padding:8px 12px; border-radius:8px; color:var(--ink-2); white-space:nowrap; text-decoration:none; background:none; border:0; font-family:inherit; cursor:pointer}
+.gx .tab.on{background:var(--ink); color:#fff; font-weight:600}
+.gx .tab:hover{background:#EFEEE9}
+.gx .shell{max-width:1320px; margin:0 auto; display:grid; grid-template-columns:264px minmax(0,1fr); gap:var(--s6); padding:var(--s5) var(--s4) var(--s7)}
+.gx .spine{position:sticky; top:var(--s3); align-self:start; font-size:13px}
+.gx .spine .label{margin-bottom:var(--s2)}
+.gx .spine ol{list-style:none; margin:0; padding:0}
+.gx .spine .grp{margin-top:var(--s3); padding-top:var(--s2); border-top:1px solid var(--rule); color:var(--ink); font-weight:600; font-size:13px}
+.gx .spine .grp:first-child{margin-top:0; border-top:0; padding-top:0}
+.gx .spine .grp span{color:var(--muted); font-weight:500; margin-right:6px; font-variant-numeric:tabular-nums}
+.gx .spine .sub{display:block; padding:4px 0; color:var(--muted); text-decoration:none; border-left:2px solid transparent; margin-left:-2px; padding-left:0}
+.gx .spine .sub.on{color:var(--ink); font-weight:600; border-left-color:var(--ink); padding-left:8px}
+.gx .spine .sub:hover{color:var(--ink)}
+.gx .spine .n{display:inline-block; width:22px; color:var(--muted); font-variant-numeric:tabular-nums}
+.gx .spine .foot{margin-top:var(--s4); padding-top:var(--s2); border-top:1px solid var(--rule); font-size:12px; color:var(--muted); line-height:1.5}
+.gx main{min-width:0}
+.gx .panel{display:none}
+.gx .panel.on{display:block}
+.gx .crumb{display:flex; align-items:baseline; gap:var(--s2); flex-wrap:wrap}
+.gx .crumb .num{font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums}
+.gx .crumb h2{font-size:40px; line-height:1.1}
+.gx .standfirst{margin-top:var(--s2); font-size:18px; color:var(--ink-2); max-width:62ch}
+.gx .verdict{margin-top:var(--s4); background:var(--surface); border:1px solid var(--rule); border-left:3px solid var(--ink); border-radius:var(--r-lg); padding:var(--s4); display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:var(--s4)}
+.gx .verdict h3{font-size:40px; line-height:1.08; margin:var(--s2) 0 var(--s3); max-width:24ch}
+.gx .verdict .say{font-size:17px; color:var(--ink-2); max-width:56ch}
+.gx .verdict .say strong{color:var(--ink)}
+.gx .pull{background:var(--tint); border-radius:var(--r-md); padding:var(--s3); align-self:start}
+.gx .pull .label{color:#5B6B3A}
+.gx .pull p{margin-top:var(--s1); font-size:17px; line-height:1.45; font-weight:600}
+.gx .sect{margin-top:var(--s6)}
+.gx .sect-head{display:flex; align-items:baseline; justify-content:space-between; gap:var(--s3); border-bottom:1px solid var(--rule-2); padding-bottom:var(--s2); margin-bottom:var(--s3)}
+.gx .sect-head h3{font-size:24px}
+.gx .sect-head .count{font-size:13px; color:var(--muted)}
+.gx .finding{background:var(--surface); border:1px solid var(--rule); border-radius:var(--r-md); padding:var(--s4); margin-bottom:var(--s3)}
+.gx .finding .bar{display:flex; align-items:center; gap:var(--s2); margin-bottom:var(--s2)}
+.gx .chip{font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; border:1px solid var(--rule-2); color:var(--ink-2); border-radius:999px; padding:3px 10px}
+.gx .chip.critical{border-color:var(--accent); color:var(--accent)}
+.gx .chip.high{border-color:#9AA0A8; color:var(--ink-2)}
+.gx .chip.medium{border-color:var(--rule-2); color:var(--muted)}
+.gx .finding h4{font-size:24px; line-height:1.25; max-width:34ch}
+.gx .rows{margin-top:var(--s3); display:grid; grid-template-columns:96px minmax(0,1fr); gap:var(--s2) var(--s3); align-items:start}
+.gx .rows .k{font-size:12px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); padding-top:3px}
+.gx .rows .v{font-size:16px; color:var(--ink-2)}
+.gx .rows .v strong{color:var(--ink); font-weight:600}
+.gx .ev{border-left:2px solid var(--rule-2); padding-left:var(--s2); font-size:15px; color:var(--ink-2)}
+.gx .ev cite{display:block; font-style:normal; font-size:12px; color:var(--muted); margin-top:4px}
+.gx .rests{border-left:2px dashed var(--rule-2); padding-left:var(--s2); font-size:14px; color:var(--muted)}
+.gx .shot{margin:0}
+.gx .shot img{display:block; width:auto; height:auto; max-width:100%; max-height:210px; border:1px solid var(--rule); border-radius:4px; background:#fff}
+.gx .shot figcaption{margin-top:7px; border-left:2px solid var(--rule-2); padding-left:var(--s2); font-size:14px; color:var(--ink-2)}
+.gx .shot figcaption cite{display:block; font-style:normal; font-size:12px; color:var(--muted); margin-top:4px}
+.gx .fix{background:#FAFAF6; border:1px solid var(--rule); border-radius:var(--r-sm); padding:var(--s2) var(--s3)}
+.gx .fix .label{margin-bottom:2px}
+.gx .gov{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4); border-top:1px solid var(--rule); padding-top:var(--s3)}
+.gx .gov h4{font-size:15px; margin-bottom:var(--s2)}
+.gx .gov ul{margin:0; padding-left:18px; color:var(--ink-2); font-size:14px; line-height:1.55}
+.gx .gov li{margin-bottom:6px}
+.gx .scope{margin-top:var(--s6); border-top:1px solid var(--rule-2); padding-top:var(--s3); display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4)}
+.gx .scope h4{font-size:15px; margin-bottom:var(--s1)}
+.gx .scope p{font-size:14px; color:var(--ink-2)}
+.gx .close{margin-top:var(--s6); background:var(--ink); color:#F6F6F3; border-radius:var(--r-lg); padding:var(--s4); display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:var(--s4); align-items:start}
+.gx .close .label{color:#A9AEB6}
+.gx .close h3{font-size:24px; margin:var(--s1) 0 var(--s2); color:#fff; max-width:40ch}
+.gx .close p{font-size:15px; color:#D6D8DC}
+.gx .close .next{background:#1B1E22; border:1px solid #2C3036; border-radius:var(--r-md); padding:var(--s3)}
+.gx .close .next p{color:#E9EAEC; font-size:15px}
+.gx .jgrid{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s3)}
+.gx .jcard{background:var(--surface); border:1px solid var(--rule); border-radius:var(--r-md); padding:var(--s3)}
+.gx .jcard .stage{font-size:15px; font-weight:600}
+.gx .jcard .lvl{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-top:2px}
+.gx .jcard .lvl.hi{color:var(--accent)}
+.gx .jcard dl{margin:var(--s2) 0 0}
+.gx .jcard dt{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-top:10px}
+.gx .jcard dd{margin:2px 0 0; font-size:14px; color:var(--ink-2); line-height:1.5}
+.gx .spec{border-top:1px solid var(--rule); padding:var(--s3) 0; display:grid; grid-template-columns:minmax(0,1fr) 220px; gap:var(--s4)}
+.gx .spec .ends{display:flex; justify-content:space-between; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+.gx .spec .track{height:2px; background:var(--rule-2); margin:var(--s2) 0; position:relative}
+.gx .spec .track i{position:absolute; top:-4px; width:10px; height:10px; border-radius:50%; background:var(--ink)}
+.gx .spec .track i.t{background:var(--brand); border:1px solid #9BB800}
+.gx .spec .now{font-size:14px; color:var(--ink-2)}
+.gx .spec .now b{color:var(--ink)}
+.gx .spec .note{font-size:14px; color:var(--ink-2); align-self:center}
+.gx table.matrix{width:100%; border-collapse:collapse; background:var(--surface); border:1px solid var(--rule); border-radius:var(--r-md); overflow:hidden}
+.gx table.matrix th{font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); text-align:left; padding:var(--s2) var(--s3); border-bottom:1px solid var(--rule)}
+.gx table.matrix td{padding:var(--s2) var(--s3); border-bottom:1px solid var(--rule); font-size:15px; color:var(--ink-2); vertical-align:top}
+.gx table.matrix td:first-child{color:var(--ink); font-weight:600}
+.gx .phase{display:grid; grid-template-columns:200px minmax(0,1fr); gap:var(--s4); border-top:1px solid var(--rule); padding:var(--s3) 0}
+.gx .phase .p{font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+.gx .phase h4{font-size:20px; margin-top:4px}
+.gx .phase ul{margin:var(--s2) 0 0; padding-left:18px; color:var(--ink-2); font-size:15px}
+.gx .phase li{margin-bottom:6px}
+.gx .phase .test{margin-top:var(--s3); background:var(--tint); border-radius:var(--r-sm); padding:var(--s2) var(--s3); font-size:14px}
+.gx .phase .test b{display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#5B6B3A; margin-bottom:2px}
+.gx .swot{display:grid; grid-template-columns:1fr 1fr; gap:var(--s3)}
+.gx .swot > div{background:var(--surface); border:1px solid var(--rule); border-radius:var(--r-md); padding:var(--s3)}
+.gx .swot h4{font-size:15px; margin-bottom:var(--s2)}
+.gx .swot ul{margin:0; padding-left:18px; color:var(--ink-2); font-size:14px; line-height:1.55}
+.gx .swot li{margin-bottom:6px}
+.gx .mnav{display:none}
+/* A table that cannot fit keeps its columns readable and scrolls sideways,
+   rather than squeezing three columns into one letter each. */
+.gx .matrix-wrap{overflow-x:auto; -webkit-overflow-scrolling:touch; margin:0 0 4px}
+.gx .matrix-wrap table.matrix{min-width:620px}
+.gx .matrix-wrap::-webkit-scrollbar{height:8px}
+.gx .matrix-wrap::-webkit-scrollbar-thumb{background:var(--rule-2); border-radius:8px}
+
+@media (max-width:900px){
+.gx .shell{grid-template-columns:minmax(0,1fr); gap:0; padding:var(--s4) var(--s2) var(--s6)}
+.gx .spine{display:none}
+.gx .mnav{display:block; margin-bottom:var(--s3)}
+.gx .mnav summary{cursor:pointer; font-size:13px; font-weight:600; padding:10px 12px; border:1px solid var(--rule); border-radius:10px; background:var(--surface); list-style:none}
+.gx .mnav summary::-webkit-details-marker{display:none}
+.gx .mnav ol{margin:var(--s2) 0 0; padding:0; list-style:none; font-size:13px}
+.gx .mnav .grp{margin-top:10px; font-weight:600}
+.gx .mnav .sub{display:block; padding:3px 0 3px 20px; color:var(--muted)}
+.gx .top-in{padding:var(--s3) var(--s2) 0}
+.gx .hcard{padding:var(--s3); border-radius:var(--r-md); align-items:flex-start}
+.gx .tabbar{padding:var(--s3) 0 0}
+.gx .tabs{-webkit-mask-image:linear-gradient(to right,#000 90%,transparent); mask-image:linear-gradient(to right,#000 90%,transparent)}
+.gx .id h1{font-size:28px; margin-top:8px}
+.gx .id .meta{font-size:12px; gap:8px}
+.gx .acts{width:100%; justify-content:space-between; padding-bottom:0; margin-top:var(--s2)}
+.gx .copy{padding-left:0}
+.gx .crumb h2{font-size:32px}
+.gx .verdict{grid-template-columns:minmax(0,1fr); padding:var(--s3)}
+.gx .verdict h3{font-size:32px}
+.gx .finding{padding:var(--s3)}
+.gx .finding h4{font-size:21px}
+.gx .rows{grid-template-columns:minmax(0,1fr); gap:4px}
+.gx .rows .k{padding-top:var(--s2)}
+.gx .gov, .gx .scope{grid-template-columns:minmax(0,1fr); gap:var(--s3)}
+.gx .close{grid-template-columns:minmax(0,1fr); padding:var(--s3)}
+.gx .jgrid{grid-template-columns:minmax(0,1fr)}
+.gx .spec{grid-template-columns:minmax(0,1fr)}
+.gx .swot{grid-template-columns:minmax(0,1fr)}
+.gx .phase{grid-template-columns:minmax(0,1fr); gap:var(--s2)}
+}
+@page{ size:A4; margin:11mm; }
+@media print{
+.gx, .gx{ background:#FBFBF9 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.gx *{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+.gx{ font-size:10.5pt; line-height:1.5 }
+.gx .top-in{padding:0 0 6mm; max-width:none}
+.gx .hcard{padding:6mm; border-radius:3mm; break-inside:avoid; gap:4mm}
+.gx .eyebrow{font-size:8.5pt; letter-spacing:.12em}
+.gx .id h1{font-size:22pt; margin-top:2mm}
+.gx .id .meta{font-size:8.5pt; margin-top:1.5mm}
+.gx .acts{gap:3mm; padding-bottom:0; flex-shrink:0}
+.gx .copy, .gx .dl{min-height:0; padding:1.8mm 3mm; font-size:8.5pt; border-radius:2mm}
+.gx .tabbar, .gx .tabs, .gx .spine, .gx .mnav{display:none !important}
+.gx .panel{display:block !important}
+.gx .panel + .panel{break-before:page; page-break-before:always}
+.gx .shell{display:block; max-width:none; padding:4mm 0 0}
+.gx .crumb .num{font-size:9pt}
+.gx .crumb h2{font-size:22pt}
+.gx .standfirst{font-size:10.5pt; margin-top:2mm}
+.gx .verdict{display:block; padding:4.5mm; margin-top:4mm; border-radius:3mm; border-left-width:2.5pt}
+.gx .verdict h3{font-size:16pt; margin:1.5mm 0 2.5mm}
+.gx .verdict .say{font-size:9.5pt}
+.gx .pull{margin-top:3mm; padding:3.5mm; border-radius:2mm; break-inside:avoid}
+.gx .pull p{font-size:10.5pt}
+.gx .sect{margin-top:4mm}
+.gx .sect-head h3{font-size:13pt}
+.gx .sect-head{padding-bottom:2.5mm; margin-bottom:3mm; break-after:avoid; page-break-after:avoid}
+.gx .finding{padding:3mm 3.5mm; margin-bottom:3mm; border-radius:2mm; break-inside:avoid; page-break-inside:avoid}
+.gx .finding h4{font-size:11pt}
+.gx .chip{font-size:8pt}
+.gx .rows{grid-template-columns:27mm minmax(0,1fr); gap:1.2mm 3mm; margin-top:2mm}
+.gx .rows .k{font-size:8pt}
+.gx .rows .v, .gx .ev, .gx .fix{font-size:9pt}
+.gx .shot{break-inside:avoid; page-break-inside:avoid}
+.gx .shot img{max-height:32mm; border-width:.5pt}
+.gx .shot figcaption{font-size:8.5pt; margin-top:1.5mm; padding-left:2.5mm}
+.gx .shot figcaption cite{font-size:7.5pt; margin-top:1mm}
+.gx .fix{padding:2.5mm 3mm}
+.gx .gov{grid-template-columns:repeat(3,minmax(0,1fr)); gap:6mm; break-inside:avoid}
+.gx .gov-wrap{break-inside:avoid; page-break-inside:avoid}
+.gx .scope{grid-template-columns:repeat(3,minmax(0,1fr)); gap:6mm; break-inside:avoid}
+.gx .scope p{font-size:9.5pt}
+.gx .close{display:block; padding:6mm; border-radius:3mm; break-inside:avoid; margin-top:6mm}
+.gx .close h3{font-size:13pt}
+.gx .close .next{margin-top:4mm}
+.gx .jgrid{grid-template-columns:repeat(3,minmax(0,1fr)); gap:4mm}
+.gx .jcard{padding:3.5mm; border-radius:2mm; break-inside:avoid}
+.gx .jcard .stage{font-size:10pt}
+.gx .jcard dt{font-size:7.5pt; margin-top:2mm}
+.gx .jcard dd{font-size:8.5pt}
+.gx .spec{grid-template-columns:minmax(0,1fr) 45mm; gap:5mm; padding:3mm 0; break-inside:avoid}
+.gx .spec .now, .gx .spec .note{font-size:9pt}
+.gx table.matrix td{font-size:9pt; padding:2.5mm 3mm}
+.gx table.matrix th{font-size:8pt; padding:2mm 3mm}
+.gx table.matrix tr{break-inside:avoid}
+.gx .phase{grid-template-columns:45mm minmax(0,1fr); gap:5mm; padding:3.5mm 0; break-inside:avoid}
+.gx .phase h4{font-size:12pt}
+.gx .phase ul, .gx .phase .test{font-size:9pt}
+.gx .swot{gap:4mm; grid-template-columns:1fr 1fr}
+.gx .swot > div{padding:3.5mm; break-inside:avoid}
+.gx .swot ul{font-size:8.5pt}
+.gx a{text-decoration:none}
+}
