@@ -88,3 +88,8 @@ blank form and saving from it would have wiped the finding's text. The editor no
 values whenever it opens or the selected finding changes, and `src/tests/finding-editor.test.tsx`
 covers the mount-then-open sequence, saving the loaded values, a new finding starting empty, and
 switching between findings.
+
+The checkout is the branch tip rather than the commit that triggered the run, because for a
+`workflow_run` that commit is the archive upload: the tree from before `sync-source` unpacked it.
+Building it published the previous bundle, which is how the first attempt at this fix shipped
+nothing.
