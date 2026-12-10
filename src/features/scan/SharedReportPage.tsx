@@ -9,6 +9,19 @@ import { evidenceLabel, type ScanReport, type SharedScan } from '@/domain/scan'
 import { ReportBody } from './ReportBody'
 
 /**
+ * The client's PDF is the browser printing this page: what they save is what
+ * they were reading, the same sections and screenshots, with print CSS
+ * deciding the page breaks. A document rebuilt by a library drifts from the
+ * page the moment the page changes, and the drift is invisible until a client
+ * sees it. Returns false only when the browser has no print dialog at all.
+ */
+function printReport(): boolean {
+  if (typeof window === 'undefined' || typeof window.print !== 'function') return false
+  window.print()
+  return true
+}
+
+/**
  * The client's view: one shared report, read only. No navigation, no other
  * clients, no admin controls. The data comes from one function that takes an
  * exact slug, so this page cannot be used to find anyone else's report.
@@ -20,6 +33,9 @@ export function SharedReportPage() {
   const [missing, setMissing] = useState(false)
   const [makingPdf, setMakingPdf] = useState(false)
   const [pdfError, setPdfError] = useState(false)
+  // Set only when this browser has no print dialog, so the page had to build
+  // the file itself. The client is told which of the two they got.
+  const [usedFallback, setUsedFallback] = useState(false)
 
   const client = useMemo(() => {
     const config = readConfig()
@@ -74,7 +90,13 @@ export function SharedReportPage() {
 
   const report = scan.report
 
+  /**
+   * Printing the page is the normal path. jsPDF is only reached when the
+   * browser cannot print at all.
+   */
   const download = async () => {
+    if (printReport()) return
+    setUsedFallback(true)
     setMakingPdf(true)
     setPdfError(false)
     try {
@@ -89,7 +111,17 @@ export function SharedReportPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-6 py-10 print:max-w-none print:px-0">
+    <div className="report-page mx-auto max-w-5xl px-6 py-10 print:max-w-none print:px-0 print:py-0">
+      {/* Repeats at the top and foot of every printed page, so a page that gets
+          separated from the rest still says whose report it is and when it was read. */}
+      <div aria-hidden className="print-furniture print-furniture-top">
+        <span>{scan.businessName}</span>
+        <span>Grometrix · site report</span>
+      </div>
+      <div aria-hidden className="print-furniture print-furniture-foot">
+        <span>Read {new Date(scan.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+        <span>{evidenceLabel(report.finalUrl || scan.url)}</span>
+      </div>
       <header className="mb-8 border-b border-line pb-6">
         <p className="text-micro font-medium uppercase tracking-[0.12em] text-muted">Report</p>
         <h1 className="mt-2 text-page text-ink">{scan.businessName}</h1>
@@ -109,8 +141,10 @@ export function SharedReportPage() {
           </Button>
           <p className="mt-2 text-micro text-muted">
             {pdfError
-              ? "The PDF could not be built. Use your browser's print dialog instead."
-              : 'A file with these sections and screenshots.'}
+              ? "This browser could not print the page and the generated file failed too. Use the browser menu: Print, then Save as PDF."
+              : usedFallback
+                ? "This browser has no print dialog, so the file was generated instead. It carries the same sections."
+                : "Your browser's print dialog opens. Choose 'Save as PDF' as the destination."}
           </p>
         </div>
       </header>
