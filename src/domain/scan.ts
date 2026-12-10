@@ -131,14 +131,22 @@ export function evidenceLabel(url: string | null): string {
   }
 }
 
-/** A short, honest line about where the written analysis came from. */
 /** The line that signs the report. The client sees the brand, never the model. */
 export const BRAND_LINE = 'GROMETRIX by Ben Ghazi Group | Ahmed Bagoury'
+
+/** A report without a written reading is not a finished report, and it says so. */
+export const INCOMPLETE_LINE =
+  'This scan is incomplete. The written reading did not come through, so this page carries only what the checks measured: what the pages say, what is broken, and what closes each gap. Run the scan again before it goes to a client.'
+
+/** True when the written reading failed: the report must not read as finished. */
+export function readingIncomplete(report: ScanReport): boolean {
+  return !report.model?.used
+}
 
 export function modelSummary(report: ScanReport): string {
   if (report.model.used) return BRAND_LINE
   if (report.error) return report.error
-  return report.model.note || 'Mechanical checks only: no written analysis without a model key.'
+  return INCOMPLETE_LINE
 }
 
 /** Counts for the summary line. Failing checks are what the report turns into gaps. */
