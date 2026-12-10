@@ -252,7 +252,7 @@ export function ReportBody({
 
       {/* Executive summary: the situation in half a minute. */}
       <Card>
-        <CardHeader title="The situation in half a minute" description="Counts and the first three moves, read from the findings below." />
+        <CardHeader title="The situation in half a minute" description="What the site is, who it is for, and what is broken." />
         <CardBody className="space-y-5">
           <div>
             <p className="max-w-[62rem] text-body text-ink">{report.business.whatItIs || 'Not known from the site.'}</p>
@@ -261,30 +261,27 @@ export function ReportBody({
               {report.business.audience || 'not known from the site'}
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { label: 'Critical issues', value: summary.critical, status: 'critical' as StatusKey },
-              { label: 'Need improvement', value: summary.improvements, status: 'needs-improvement' as StatusKey },
-              { label: 'Opportunities', value: summary.opportunities, status: 'opportunity' as StatusKey },
-              { label: 'Checks passing', value: summary.positive, status: 'good' as StatusKey },
-            ].map((tile) => (
-              <div key={tile.label} className="rounded-card border border-line bg-canvas px-3 py-3">
-                <p className="text-kpi leading-none text-ink">{tile.value}</p>
-                <p className="mt-1 flex items-center gap-1.5 text-micro text-muted">
-                  <span aria-hidden>{statusMark[tile.status]}</span>
-                  {tile.label}
-                </p>
-              </div>
-            ))}
-          </div>
-          <p className="text-body text-ink">
-            {counts.passing} of {report.checks.length} checks pass, {counts.failing} are broken
-            {counts.unknown > 0 ? `, ${counts.unknown} could not be read` : ''}.
+          {/* No counter tiles and no mark out of twelve. This reads as a
+              sentence about the site, which is what the client asked for; a
+              number only appears where the number is the finding itself. */}
+          <p className="max-w-[62rem] text-body text-ink">
+            {counts.failing === 0
+              ? 'Nothing the checks cover is broken on the pages read.'
+              : `${counts.failing} ${counts.failing === 1 ? 'thing on the site is broken' : 'things on the site are broken'}${
+                  counts.unknown > 0 ? `, and ${counts.unknown} could not be read at all` : ''
+                }.`}
           </p>
           {criticalFindings.length > 0 ? (
-            <p className="text-body text-ink">
-              <span className="font-medium">Most serious: </span>
+            <p className="max-w-[62rem] text-body text-ink">
+              <span className="font-medium">Worst of them: </span>
               {criticalFindings[0].title}.
+            </p>
+          ) : null}
+          {summary.opportunities > 0 ? (
+            <p className="max-w-[62rem] text-body text-ink">
+              {summary.opportunities === 1
+                ? 'One more thing is not a fault but is worth taking: it sits with the findings below.'
+                : `${summary.opportunities} more things are not faults but are worth taking: they sit with the findings below.`}
             </p>
           ) : null}
           {summary.top.length > 0 ? (
