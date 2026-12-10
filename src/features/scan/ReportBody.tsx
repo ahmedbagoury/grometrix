@@ -214,7 +214,7 @@ export function ReportBody({
             <span aria-hidden className="text-critical">
               ▲
             </span>
-            Incomplete scan
+            {report.model?.mode === 'pending' ? 'Written reading being prepared' : 'Incomplete scan'}
           </p>
           <p className="mt-1 max-w-[62rem] text-meta text-ink">{INCOMPLETE_LINE}</p>
           {onRetry ? (
