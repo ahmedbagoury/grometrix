@@ -180,8 +180,12 @@ export function ScanReportPage() {
       />
 
       <div className="mb-6 flex flex-wrap items-center gap-2">
-        <Badge tone={report.model.used ? 'info' : 'critical'}>
-          {report.model.used ? 'Written reading' : 'Incomplete · written reading failed'}
+        <Badge tone={report.model.used ? 'info' : report.model.mode === 'pending' ? 'warning' : 'critical'}>
+          {report.model.used
+            ? 'Written reading'
+            : report.model.mode === 'pending'
+              ? 'Reading being prepared'
+              : 'Incomplete · written reading failed'}
         </Badge>
         <span className="text-micro text-muted">
           {counts.pages} pages read · {counts.failing} broken · {counts.passing} fine · {counts.unknown} not known
