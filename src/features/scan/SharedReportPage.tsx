@@ -112,12 +112,27 @@ export function SharedReportPage() {
 
   return (
     <div className="report-page mx-auto max-w-5xl px-6 py-10 print:max-w-none print:px-0">
-      {/* Repeats at the top and foot of every printed page, so a page that gets
-          separated from the rest still says whose report it is and when it was read. */}
-      <div aria-hidden className="hidden print-furniture print-furniture-top">
-        <span>{scan.businessName}</span>
-        <span>Grometrix · {evidenceLabel(report.finalUrl || scan.url)}</span>
-      </div>
+      {/*
+        The printed page needs its own furniture at the top of EVERY page. A
+        fixed element is painted over the flow and collides with the text, so
+        the furniture lives in a table header instead: print engines repeat a
+        table header on each page and give it real space above the content.
+        On screen the table is scaffolding with no effect on the layout.
+      */}
+      <table className="report-print-shell">
+        <thead>
+          <tr>
+            <td>
+              <div className="print-running-head">
+                <span>{scan.businessName}</span>
+                <span>Grometrix · {evidenceLabel(report.finalUrl || scan.url)}</span>
+              </div>
+            </td>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
       <header className="mb-8 border-b border-line pb-6">
         <p className="text-micro font-medium uppercase tracking-[0.12em] text-muted">Report</p>
         <h1 className="mt-2 text-page text-ink">{scan.businessName}</h1>
@@ -146,6 +161,10 @@ export function SharedReportPage() {
       </header>
 
       <ReportBody report={report} />
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   )
 }
