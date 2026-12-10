@@ -626,7 +626,13 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
       }
       const result = await client.from('site_scans').insert(payload).select('*').single()
       if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
-      return toSiteScan(result.data as Row)
+      const scan = toSiteScan(result.data as Row)
+      // A reading that did not arrive is retried in the background, so the client
+      // link never changes and the page can say the reading is still coming.
+      if (input.report.model?.mode === 'pending' || input.report.model?.mode === 'failed') {
+        await client.from('reading_queue').insert({ scan_id: scan.id, url: input.url })
+      }
+      return scan
     },
 
     async deleteScan(id) {
