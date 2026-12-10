@@ -575,7 +575,9 @@ Deno.serve(async (request: Request) => {
   const robots = await fetchPage(new URL('/robots.txt', origin).toString())
   const checks = buildChecks(pages, (sitemap.status ?? 0) > 0 && (sitemap.status ?? 500) < 400, (robots.status ?? 0) > 0 && (robots.status ?? 500) < 400)
 
-  const apiKey = (Deno.env.get('OPENROUTER_API_KEY') ?? '').trim()
+  // The key must be one clean token: a stray space or line break inside it
+  // makes the Authorization header invalid and OpenRouter answers 401.
+  const apiKey = (Deno.env.get('OPENROUTER_API_KEY') ?? '').replace(/\s+/g, '')
   const defaultModel = (Deno.env.get('OPENROUTER_MODEL') ?? DEFAULT_MODEL).trim()
   // A caller may pick another model, but only a free one: this project runs on
   // free plans only, and a typo must not route a request to a paid model.
