@@ -15,13 +15,16 @@ interface SessionValue {
   error: string | null
   demoUsers: AppUser[]
   signInDemo: (userId: string) => void
-  signIn: (email: string, password: string) => Promise<void>
+  signIn: (email: string, password: string, remember?: boolean) => Promise<void>
   signOut: () => Promise<void>
 }
 
 const SessionContext = createContext<SessionValue | null>(null)
 
 const DEMO_SESSION_KEY = 'grometrix.demo.session'
+/** 'yes' keeps the session after the browser closes; 'no' ends it with the tab session. */
+const REMEMBER_KEY = 'grometrix.remember'
+const SESSION_OPEN_KEY = 'grometrix.session-open'
 
 async function loadSupabaseProfile(client: SupabaseClient): Promise<AppUser | null> {
   const { data: auth } = await client.auth.getUser()
@@ -83,6 +86,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let active = true
     void (async () => {
       try {
+        // "Remember me" off means the session lasts one browser session, not one
+        // tab: the marker lives in sessionStorage, which a closed browser drops.
+        let remember = 'yes'
+        let open = false
+        try {
+          remember = localStorage.getItem(REMEMBER_KEY) ?? 'yes'
+          open = sessionStorage.getItem(SESSION_OPEN_KEY) === '1'
+          sessionStorage.setItem(SESSION_OPEN_KEY, '1')
+        } catch {
+          // Storage unavailable: keep the Supabase default, which persists.
+        }
+        if (remember === 'no' && !open) {
+          await supabase.auth.signOut()
+          if (active) setUser(null)
+          return
+        }
         const profile = await loadSupabaseProfile(supabase)
         if (active) setUser(profile)
       } catch (cause) {
@@ -120,9 +139,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signIn = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, remember = true) => {
       if (!supabase) throw new Error('Sign-in needs a Supabase project. This build runs in demo mode.')
       setError(null)
+      try {
+        localStorage.setItem(REMEMBER_KEY, remember ? 'yes' : 'no')
+        sessionStorage.setItem(SESSION_OPEN_KEY, '1')
+      } catch {
+        // Storage unavailable: the Supabase default still applies.
+      }
       const { error: authError } = await supabase.auth.signInWithPassword({ email, password })
       if (authError) throw new Error(authError.message)
       const profile = await loadSupabaseProfile(supabase)
