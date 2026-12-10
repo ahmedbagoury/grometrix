@@ -3,8 +3,7 @@ import { evidenceLabel, modelSummary, pageFor, scanCounts, type SharedScan } fro
 import {
   checkStatus,
   readActions,
-  readBuyerPoint,
-  readGap,
+  splitLimits,
   summarise,
   uniqueScreenshots,
   type Finding,
@@ -172,6 +171,9 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     }
     label('Evidence')
     source(finding.sourceUrl, finding.quote)
+    if (finding.alsoSeenAt && finding.alsoSeenAt.length > 0) {
+      paragraph(`Also seen on ${finding.alsoSeenAt.join(', ')}`, 8.5, muted, 1.2)
+    }
     if (repeatOf !== null) {
       paragraph(`The page behind this finding is shown at finding ${repeatOf}.`, 8.5, muted, 1.2)
     } else {
@@ -187,12 +189,9 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
 
   const summary = summarise(report)
   const counts = scanCounts(report)
-  const buyer = report.buyerView.map(readBuyerPoint)
-  const gaps = report.gaps.map(readGap)
-  const limits = [...buyer, ...gaps].filter((finding) => finding.limit)
-  const findings = [...buyer, ...gaps].filter((finding) => !finding.limit)
+  const { findings, limits } = splitLimits(report)
   const actions = readActions(report)
-  const seen = uniqueScreenshots(report)
+  const seen = uniqueScreenshots(findings)
   const shotSeen = new Set<string>()
 
   // Cover
