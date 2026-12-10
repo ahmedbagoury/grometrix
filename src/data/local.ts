@@ -20,7 +20,7 @@ import type {
   ReportRecord,
   WorkspaceMetrics,
 } from '@/domain/types'
-import type { SiteScan, SiteScanWrite } from '@/domain/scan'
+import type { SharedScan, SiteScan, SiteScanWrite } from '@/domain/scan'
 import {
   DEMO_DB_VERSION,
   DEMO_STORAGE_KEY,
@@ -513,6 +513,33 @@ export function createLocalRepository(currentUser: AppUser): Repository {
     async deleteScan(id: string): Promise<void> {
       const index = demoScans.findIndex((scan) => scan.id === id)
       if (index >= 0) demoScans.splice(index, 1)
+    },
+
+    async shareScan(id: string, slug: string): Promise<SiteScan> {
+      const scan = demoScans.find((item) => item.id === id)
+      if (!scan) throw new RepositoryError('That report no longer exists.', 'not_found')
+      scan.shareSlug = slug
+      scan.revokedAt = null
+      return scan
+    },
+
+    async revokeScanShare(id: string): Promise<void> {
+      const scan = demoScans.find((item) => item.id === id)
+      if (!scan) return
+      scan.shareSlug = null
+      scan.revokedAt = new Date().toISOString()
+    },
+
+    async getSharedScan(slug: string): Promise<SharedScan | null> {
+      const scan = demoScans.find((item) => item.shareSlug === slug && !item.revokedAt)
+      if (!scan) return null
+      return {
+        id: scan.id,
+        url: scan.url,
+        businessName: scan.businessName,
+        report: scan.report,
+        createdAt: scan.createdAt,
+      }
     },
 
     async listAudits(): Promise<Audit[]> {

@@ -26,7 +26,7 @@ import type {
   ScoreSnapshot,
   WorkspaceMetrics,
 } from '@/domain/types'
-import type { SiteScan, SiteScanWrite } from '@/domain/scan'
+import type { SharedScan, SiteScan, SiteScanWrite } from '@/domain/scan'
 
 export type ClientWrite = Pick<Client, 'name' | 'contactEmail' | 'contactPhone' | 'companyName' | 'status'>
 
@@ -163,6 +163,10 @@ export interface Repository {
   getScan(id: string): Promise<SiteScan | null>
   createScan(input: SiteScanWrite): Promise<SiteScan>
   deleteScan(id: string): Promise<void>
+  shareScan(id: string, slug: string): Promise<SiteScan>
+  revokeScanShare(id: string): Promise<void>
+  /** Public read behind a share link: one row, by exact slug, or null. */
+  getSharedScan(slug: string): Promise<SharedScan | null>
 
   listAudits(): Promise<Audit[]>
   listAuditsByBusiness(businessId: string): Promise<Audit[]>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, ExternalLink, Trash2 } from 'lucide-react'
+import { ArrowLeft, Copy, ExternalLink, Link2, Trash2 } from 'lucide-react'
 import { useSession } from '@/app/session'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/Toast'
 import {
   evidenceLabel,
   isUnknown,
+  makeShareSlug,
   pageFor,
   modelSummary,
   scanCounts,
@@ -165,6 +166,48 @@ export function ScanReportPage() {
     }
   }
 
+  const [shareSlug, setShareSlug] = useState<string | null>(scan.shareSlug ?? null)
+  const [sharing, setSharing] = useState(false)
+  const shareUrl = shareSlug ? `${window.location.origin}${window.location.pathname}#/r/${shareSlug}` : ''
+
+  const share = async () => {
+    if (!repo) return
+    setSharing(true)
+    try {
+      const slug = makeShareSlug(scan.businessName)
+      const updated = await repo.shareScan(scan.id, slug)
+      setShareSlug(updated.shareSlug ?? slug)
+      toast.show('Client link ready.', 'success')
+    } catch (cause) {
+      toast.show(cause instanceof Error ? cause.message : 'Could not create the link.', 'error')
+    } finally {
+      setSharing(false)
+    }
+  }
+
+  const revoke = async () => {
+    if (!repo) return
+    setSharing(true)
+    try {
+      await repo.revokeScanShare(scan.id)
+      setShareSlug(null)
+      toast.show('Link revoked. The old address no longer opens.', 'info')
+    } catch (cause) {
+      toast.show(cause instanceof Error ? cause.message : 'Could not revoke the link.', 'error')
+    } finally {
+      setSharing(false)
+    }
+  }
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(shareUrl)
+      toast.show('Link copied.', 'success')
+    } catch {
+      toast.show('Copy failed. Select the address and copy it.', 'error')
+    }
+  }
+
   const remove = async () => {
     if (!repo) return
     await repo.deleteScan(scan.id)
@@ -205,6 +248,39 @@ export function ScanReportPage() {
           {counts.pages} pages read · {counts.failing} broken · {counts.passing} fine · {counts.unknown} not known
         </span>
       </div>
+
+      <Card className="mb-6">
+        <CardHeader
+          title="Client link"
+          description="One link for this report. The client sees this report and nothing else."
+        />
+        <CardBody>
+          {shareSlug ? (
+            <div className="space-y-3">
+              <p className="break-all text-meta text-ink">{shareUrl}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" size="sm" icon={<Copy size={14} aria-hidden />} onClick={() => void copy()}>
+                  Copy link
+                </Button>
+                <Button variant="secondary" size="sm" icon={<ExternalLink size={14} aria-hidden />} onClick={() => window.open(shareUrl, '_blank')}>
+                  Open it
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => void revoke()} loading={sharing}>
+                  Revoke
+                </Button>
+              </div>
+              <p className="text-micro text-muted">Revoking kills this address immediately. A new link gets a new address.</p>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="primary" size="sm" icon={<Link2 size={14} aria-hidden />} onClick={() => void share()} loading={sharing}>
+                Create client link
+              </Button>
+              <span className="text-micro text-muted">Named after the business, with a short random suffix.</span>
+            </div>
+          )}
+        </CardBody>
+      </Card>
 
       <Card className="mb-6">
         <CardHeader title="What this business is" description="In its own words where the site has them." />

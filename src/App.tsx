@@ -7,6 +7,9 @@ import { adminNav, clientNav } from '@/layout/nav'
 import { LoginPage } from '@/features/shared/LoginPage'
 import { LoadingBlock } from '@/components/ui/States'
 const ScanPage = lazy(() => import('@/features/scan/ScanPage').then((m) => ({ default: m.ScanPage })))
+const SharedReportPage = lazy(
+  () => import('@/features/scan/SharedReportPage').then((module) => ({ default: module.SharedReportPage })),
+)
 const ScanReportPage = lazy(() => import('@/features/scan/ScanReportPage').then((m) => ({ default: m.ScanReportPage })))
 const AdminOverview = lazy(() => import('@/features/admin/AdminOverview').then((m) => ({ default: m.AdminOverview })))
 const AdminClients = lazy(() => import('@/features/admin/AdminClients').then((m) => ({ default: m.AdminClients })))
@@ -78,6 +81,14 @@ export default function App() {
                 element={
                   <Suspense fallback={<LoadingBlock rows={4} />}>
                     <ScanPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/r/:slug"
+                element={
+                  <Suspense fallback={<LoadingBlock rows={6} />}>
+                    <SharedReportPage />
                   </Suspense>
                 }
               />

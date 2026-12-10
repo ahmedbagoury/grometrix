@@ -66,6 +66,8 @@ function toSiteScan(row: Row): SiteScan {
     report: (row.report as ScanReport) ?? ({} as ScanReport),
     createdBy: str(row.created_by),
     createdAt: str(row.created_at),
+    shareSlug: nullableStr(row.share_slug),
+    revokedAt: nullableStr(row.revoked_at),
   }
 }
 
@@ -630,6 +632,39 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
     async deleteScan(id) {
       const result = await client.from('site_scans').delete().eq('id', id)
       if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+    },
+
+    async shareScan(id, slug) {
+      const result = await client
+        .from('site_scans')
+        .update({ share_slug: slug, shared_at: new Date().toISOString(), revoked_at: null })
+        .eq('id', id)
+        .select('*')
+        .single()
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return toSiteScan(result.data as Row)
+    },
+
+    async revokeScanShare(id) {
+      const result = await client
+        .from('site_scans')
+        .update({ revoked_at: new Date().toISOString(), share_slug: null })
+        .eq('id', id)
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+    },
+
+    async getSharedScan(slug) {
+      const result = await client.rpc('get_shared_scan', { scan_slug: slug })
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      const row = Array.isArray(result.data) ? (result.data[0] as Row | undefined) : undefined
+      if (!row) return null
+      return {
+        id: str(row.id),
+        url: str(row.url),
+        businessName: str(row.business_name),
+        report: (row.report as ScanReport) ?? ({} as ScanReport),
+        createdAt: str(row.created_at),
+      }
     },
 
     async listAudits() {
