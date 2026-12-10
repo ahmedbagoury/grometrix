@@ -69,6 +69,22 @@
   }
 }
 
+/* Screen: the print shell is scaffolding and must not touch the layout.
+   These come BEFORE the print block on purpose: a later rule of equal
+   specificity wins, and the print rules have to be the later ones. */
+.report-print-shell,
+.report-print-shell > tbody,
+.report-print-shell > thead,
+.report-print-shell tr,
+.report-print-shell td {
+  display: block;
+  width: 100%;
+}
+
+.report-print-shell thead {
+  display: none;
+}
+
 /*
  * The printed report. This is the client's PDF: the browser prints the page
  * they were reading, so these rules decide the page furniture, the breaks and
@@ -91,42 +107,58 @@
     display: none !important;
   }
 
-  /* Repeated on every page. */
-  .print-furniture {
+  .report-page {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  /* The shell is a table only on paper: that is what makes the running head
+     repeat on every page and hold real space above the text. */
+  .report-print-shell {
+    display: table;
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .report-print-shell thead {
+    display: table-header-group;
+  }
+
+  .report-print-shell tbody {
+    display: table-row-group;
+  }
+
+  .report-print-shell tr {
+    display: table-row;
+  }
+
+  .report-print-shell td {
+    display: table-cell;
+    padding: 0;
+    vertical-align: top;
+  }
+
+  .print-running-head {
     display: flex !important;
-    position: fixed;
-    left: 0;
-    right: 0;
     justify-content: space-between;
     gap: 8mm;
-    font-size: 8.5pt;
-    color: var(--color-muted);
-    border-color: var(--color-line);
-  }
-
-  .print-furniture-top {
-    top: 0;
     padding-bottom: 2mm;
     border-bottom: 0.4pt solid var(--color-line);
+    font-size: 8.5pt;
+    color: var(--color-muted);
   }
 
-  .print-furniture-foot {
-    display: none !important;
+  /* A finding's text-and-screenshot grid becomes plain blocks on paper: a
+     grid is treated as one piece by the page splitter, which is what left a
+     half-empty page in the middle of the report. */
+  .report-print-shell article .grid {
+    display: block !important;
   }
 
-  /* Clear of the running head and foot: they sit at the page edge, so the
-     content has to start below them or the first line prints underneath. */
-  /* Clear of the running head, which sits at the top of the printed page. */
-  .report-page {
-    padding: 9mm 0 0 !important;
-  }
-
-  /* A finding, a screenshot or a list item is never sliced across two pages.
-     Cards are not on this list on purpose: a long card pushed whole to the
-     next page leaves half a page blank, which reads as a broken file. */
-  .report-block,
-  figure,
-  li {
+  /* Only a screenshot is never sliced. Everything else may break across a
+     page: keeping whole findings together left half-empty pages, and a half
+     empty page in a client's PDF reads as a file that failed to build. */
+  figure {
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -136,6 +168,14 @@
   h3 {
     break-after: avoid;
     page-break-after: avoid;
+  }
+
+  /* A screenshot keeps its proportions but may not eat a whole page. */
+  figure img {
+    max-height: 92mm;
+    width: auto;
+    max-width: 100%;
+    break-inside: avoid;
   }
 
   /* A source on paper has to be readable without a click. */
@@ -149,11 +189,5 @@
   a {
     color: inherit;
     text-decoration: none;
-  }
-
-  /* Screenshots are the evidence; keep them at their proportions. */
-  img {
-    max-width: 100% !important;
-    break-inside: avoid;
   }
 }
