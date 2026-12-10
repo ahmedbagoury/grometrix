@@ -211,6 +211,35 @@ export function mergeDuplicates(findings: Finding[]): Finding[] {
   return kept.map((entry) => entry.finding)
 }
 
+/**
+ * Every finding the report recorded, with nothing removed. The overlap rule is
+ * a helper that points one finding at the evidence of a near-identical one; it
+ * never deletes a finding that may be a separate problem.
+ */
+export function everyFinding(report: ScanReport): { findings: Finding[]; limits: Finding[] } {
+  const all = [...report.buyerView.map(readBuyerPoint), ...report.gaps.map(readGap)]
+  return { findings: all.filter((finding) => !finding.limit), limits: all.filter((finding) => finding.limit) }
+}
+
+/** Near-identical findings, so each can name the other's evidence and stay its own finding. */
+export function relatedFindings(findings: Finding[]): Map<string, Finding[]> {
+  const words = findings.map((finding) => contentWords(`${finding.observed} ${finding.impact}`))
+  const related = new Map<string, Finding[]>()
+  findings.forEach((finding, index) => {
+    const own = words[index]
+    const others = findings.filter((other, otherIndex) => {
+      if (otherIndex === index || other.id === finding.id) return false
+      const theirs = words[otherIndex]
+      if (own.size === 0 || theirs.size === 0) return false
+      let shared = 0
+      for (const word of own) if (theirs.has(word)) shared += 1
+      return shared >= 5 && shared / Math.min(own.size, theirs.size) >= 0.65
+    })
+    if (others.length > 0) related.set(finding.id, others)
+  })
+  return related
+}
+
 export const checkStatus: Record<ScanCheck['state'], StatusKey> = {
   pass: 'good',
   fail: 'needs-improvement',
