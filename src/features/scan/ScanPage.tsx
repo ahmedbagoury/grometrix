@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Link2, Paperclip, Plus } from 'lucide-react'
 import { useSession } from '@/app/session'
 import { Button } from '@/components/ui/Button'
@@ -25,7 +25,8 @@ export function ScanPage() {
   const navigate = useNavigate()
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const [url, setUrl] = useState('')
+  const [params] = useSearchParams()
+  const [url, setUrl] = useState(() => params.get('url') ?? '')
   const [context, setContext] = useState('')
   const [links, setLinks] = useState('')
   const [documents, setDocuments] = useState<ScanDocument[]>([])
