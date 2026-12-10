@@ -26,6 +26,7 @@ import type {
   ScoreSnapshot,
   WorkspaceMetrics,
 } from '@/domain/types'
+import type { SiteScan, SiteScanWrite } from '@/domain/scan'
 
 export type ClientWrite = Pick<Client, 'name' | 'contactEmail' | 'contactPhone' | 'companyName' | 'status'>
 
@@ -156,6 +157,12 @@ export interface Repository {
     extraction: { extractedText: string; status: BusinessDocument['extractionStatus']; note: string },
   ): Promise<BusinessDocument>
   documentUrl(document: BusinessDocument): Promise<string | null>
+
+  /** Site scans: the one-input flow. A scan is the record of one report. */
+  listScans(limit?: number): Promise<SiteScan[]>
+  getScan(id: string): Promise<SiteScan | null>
+  createScan(input: SiteScanWrite): Promise<SiteScan>
+  deleteScan(id: string): Promise<void>
 
   listAudits(): Promise<Audit[]>
   listAuditsByBusiness(businessId: string): Promise<Audit[]>

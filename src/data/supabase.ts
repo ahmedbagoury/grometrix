@@ -21,6 +21,7 @@ import type {
   ReportRecord,
   WorkspaceMetrics,
 } from '@/domain/types'
+import type { ScanReport, SiteScan, SiteScanWrite } from '@/domain/scan'
 import {
   RepositoryError,
   type ActionItemWrite,
@@ -54,6 +55,19 @@ type Row = Record<string, unknown>
 const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : fallback)
 const num = (value: unknown, fallback = 0): number => (typeof value === 'number' ? value : fallback)
 const nullableStr = (value: unknown): string | null => (typeof value === 'string' ? value : null)
+
+
+function toSiteScan(row: Row): SiteScan {
+  return {
+    id: str(row.id),
+    url: str(row.url),
+    businessId: nullableStr(row.business_id),
+    businessName: str(row.business_name),
+    report: (row.report as ScanReport) ?? ({} as ScanReport),
+    createdBy: str(row.created_by),
+    createdAt: str(row.created_at),
+  }
+}
 
 function toClient(row: Row): Client {
   return {
@@ -583,6 +597,39 @@ export function createSupabaseRepository(client: SupabaseClient, currentUser: Ap
       const signed = await client.storage.from(STORAGE_BUCKET).createSignedUrl(document.storagePath, 60 * 10)
       if (signed.error) return null
       return signed.data?.signedUrl ?? null
+    },
+
+    async listScans(limit = 50) {
+      const result = await client
+        .from('site_scans')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(limit)
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return table(result.data as Row[] | null, toSiteScan)
+    },
+
+    async getScan(id) {
+      const result = await client.from('site_scans').select('*').eq('id', id).maybeSingle()
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return result.data ? toSiteScan(result.data as Row) : null
+    },
+
+    async createScan(input: SiteScanWrite) {
+      const payload = {
+        url: input.url,
+        business_id: input.businessId,
+        business_name: input.businessName,
+        report: input.report,
+      }
+      const result = await client.from('site_scans').insert(payload).select('*').single()
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
+      return toSiteScan(result.data as Row)
+    },
+
+    async deleteScan(id) {
+      const result = await client.from('site_scans').delete().eq('id', id)
+      if (result.error) throw new RepositoryError(result.error.message, 'unavailable')
     },
 
     async listAudits() {

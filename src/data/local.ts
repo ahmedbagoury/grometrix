@@ -20,6 +20,7 @@ import type {
   ReportRecord,
   WorkspaceMetrics,
 } from '@/domain/types'
+import type { SiteScan, SiteScanWrite } from '@/domain/scan'
 import {
   DEMO_DB_VERSION,
   DEMO_STORAGE_KEY,
@@ -85,6 +86,9 @@ function saveDatabase(db: DemoDatabase): void {
  * can be used to test isolation, but it is NOT a security boundary: in demo mode the
  * data lives in the browser and a user can read their own localStorage.
  */
+/** Demo-mode scans live here for the life of the tab. */
+const demoScans: SiteScan[] = []
+
 export function createLocalRepository(currentUser: AppUser): Repository {
   let db = loadDatabase()
 
@@ -481,6 +485,34 @@ export function createLocalRepository(currentUser: AppUser): Repository {
     async documentUrl(document: BusinessDocument): Promise<string | null> {
       assertClientAccess(document.clientId)
       return document.demoDataUrl ?? null
+    },
+
+    async listScans(limit = 50): Promise<SiteScan[]> {
+      // Demo mode keeps scans in this tab only: they are not part of the demo seed.
+      return demoScans.slice(0, limit)
+    },
+
+    async getScan(id: string): Promise<SiteScan | null> {
+      return demoScans.find((scan) => scan.id === id) ?? null
+    },
+
+    async createScan(input: SiteScanWrite): Promise<SiteScan> {
+      const scan: SiteScan = {
+        id: `scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        url: input.url,
+        businessId: input.businessId,
+        businessName: input.businessName,
+        report: input.report,
+        createdBy: currentUser.id,
+        createdAt: new Date().toISOString(),
+      }
+      demoScans.unshift(scan)
+      return scan
+    },
+
+    async deleteScan(id: string): Promise<void> {
+      const index = demoScans.findIndex((scan) => scan.id === id)
+      if (index >= 0) demoScans.splice(index, 1)
     },
 
     async listAudits(): Promise<Audit[]> {

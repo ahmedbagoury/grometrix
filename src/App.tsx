@@ -6,6 +6,8 @@ import { AppShell } from '@/layout/AppShell'
 import { adminNav, clientNav } from '@/layout/nav'
 import { LoginPage } from '@/features/shared/LoginPage'
 import { LoadingBlock } from '@/components/ui/States'
+const ScanPage = lazy(() => import('@/features/scan/ScanPage').then((m) => ({ default: m.ScanPage })))
+const ScanReportPage = lazy(() => import('@/features/scan/ScanReportPage').then((m) => ({ default: m.ScanReportPage })))
 const AdminOverview = lazy(() => import('@/features/admin/AdminOverview').then((m) => ({ default: m.AdminOverview })))
 const AdminClients = lazy(() => import('@/features/admin/AdminClients').then((m) => ({ default: m.AdminClients })))
 const AdminBusinesses = lazy(() => import('@/features/admin/AdminBusinesses').then((m) => ({ default: m.AdminBusinesses })))
@@ -59,7 +61,8 @@ function Root() {
   const { user, loading } = useSession()
   if (loading) return <LoadingBlock />
   if (!user) return <LoginPage />
-  return <Navigate to={user.role === 'admin' ? '/admin' : '/workspace'} replace />
+  // The front door is one field: paste a website and read the report.
+  return <Navigate to={user.role === 'admin' ? '/scan' : '/workspace'} replace />
 }
 
 export default function App() {
@@ -70,6 +73,22 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Root />} />
             <Route element={<RequireRole role="admin" />}>
+              <Route
+                path="/scan"
+                element={
+                  <Suspense fallback={<LoadingBlock rows={4} />}>
+                    <ScanPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/scan/:scanId"
+                element={
+                  <Suspense fallback={<LoadingBlock rows={6} />}>
+                    <ScanReportPage />
+                  </Suspense>
+                }
+              />
               <Route path="/admin" element={<AdminArea />}>
                 <Route index element={<AdminOverview />} />
                 <Route path="clients" element={<AdminClients />} />

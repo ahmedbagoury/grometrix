@@ -3,6 +3,7 @@ import {
   Building2,
   ClipboardList,
   Crosshair,
+  Globe,
   FileText,
   FolderOpen,
   LayoutDashboard,
@@ -15,6 +16,7 @@ import {
 import type { NavItem } from './AppShell'
 
 export const adminNav: NavItem[] = [
+  { to: '/scan', label: 'Read a site', icon: <Globe size={18} /> },
   { to: '/admin', label: 'Overview', icon: <LayoutDashboard size={18} /> },
   { to: '/admin/clients', label: 'Clients', icon: <Users size={18} /> },
   { to: '/admin/businesses', label: 'Businesses', icon: <Building2 size={18} /> },
