@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ReportBody } from './ReportBody'
+import { ReportBody, ReportIdentity, ReportNavigation, ReportPager, useReportSection } from './ReportBody'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Copy, ExternalLink, Link2, Trash2 } from 'lucide-react'
 import { useSession } from '@/app/session'
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader, PageHeader } from '@/components/ui/Card'
 import { LoadingBlock } from '@/components/ui/States'
 import { useToast } from '@/components/ui/Toast'
-import { evidenceLabel, isUnknown, scanCounts, type ScanReport, type SiteScan } from '@/domain/scan'
+import { isUnknown, type ScanReport, type SiteScan } from '@/domain/scan'
 
 /**
  * The report page: the Tova structure, in the app.
@@ -17,6 +17,7 @@ import { evidenceLabel, isUnknown, scanCounts, type ScanReport, type SiteScan } 
  * the order to do it in. Every point carries the page it came from. No scores.
  */
 export function ScanReportPage() {
+  const nav = useReportSection()
   const { scanId } = useParams<{ scanId: string }>()
   const { repo } = useSession()
   const toast = useToast()
@@ -59,7 +60,6 @@ export function ScanReportPage() {
   }
 
   const report: ScanReport = scan.report
-  const counts = scanCounts(report)
 
   const keepAsBusiness = async () => {
     if (!repo) return
@@ -153,10 +153,9 @@ export function ScanReportPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-6xl">
       <PageHeader
-        title={scan.businessName}
-        description={`Read from ${evidenceLabel(report.finalUrl || report.url)} on ${new Date(scan.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}.`}
+        title="Website audit"
         breadcrumb={
           <span className="flex items-center gap-3">
             <Link to="/scan" className="hover:text-ink">
@@ -185,11 +184,8 @@ export function ScanReportPage() {
             ? 'Written reading'
             : report.model.mode === 'pending'
               ? 'Reading being prepared'
-              : 'Incomplete · written reading failed'}
+              : report.model.mode === 'off' ? 'Evidence-only reading' : 'Incomplete · written reading failed'}
         </Badge>
-        <span className="text-micro text-muted">
-          {counts.pages} pages read · {counts.failing} broken · {counts.passing} fine · {counts.unknown} not known
-        </span>
       </div>
 
       <Card className="mb-6">
@@ -225,10 +221,13 @@ export function ScanReportPage() {
         </CardBody>
       </Card>
 
-      <ReportBody
-        report={report}
-        onRetry={() => navigate(`/scan?url=${encodeURIComponent(report.finalUrl || report.url)}`)}
-      />
+      <ReportIdentity name={scan.businessName} report={report} />
+      <ReportNavigation nav={nav} />
+      <div id="report-section-start" tabIndex={-1} className="scroll-mt-36 focus:outline-none">
+        <ReportBody report={report} section={nav.section} nav={nav}
+          onRetry={() => navigate(`/scan?url=${encodeURIComponent(report.finalUrl || report.url)}`)} />
+      </div>
+      <ReportPager nav={nav} />
     </div>
   )
 }
