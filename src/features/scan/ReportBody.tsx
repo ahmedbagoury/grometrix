@@ -422,7 +422,9 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                     {client ? (
                       <>
                         <MatrixBadge state={clientState(client)} />
-                        <span className="mt-1 block text-micro text-muted">{clientDetail(client)}</span>
+                        <span className="mt-1 block text-micro text-muted">
+                          <CellDetail text={clientDetail(client)} />
+                        </span>
                         {client.evidenceUrl ? (
                           <a
                             href={client.evidenceUrl}
@@ -447,7 +449,9 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                         ) : found ? (
                           <>
                             <MatrixBadge state={found.state} />
-                            <span className="mt-1 block text-micro text-muted">{found.detail}</span>
+                            <span className="mt-1 block text-micro text-muted">
+                              <CellDetail text={found.detail} />
+                            </span>
                             {found.evidenceUrl ? (
                               <a
                                 href={found.evidenceUrl}
@@ -778,6 +782,27 @@ function printHost(url: string): string {
   } catch {
     return evidenceLabel(url)
   }
+}
+
+/** Any address inside a cell's own words: whole on screen, the domain on paper. */
+function CellDetail({ text }: { text: string }) {
+  const parts = text.split(/(https?:\/\/[^\s,;]+)/g)
+  return (
+    <>
+      {parts.map((part, i) => {
+        if (!/^https?:\/\//.test(part)) return <span key={i}>{part}</span>
+        const tail = part.match(/[.,;:]+$/)?.[0] ?? ''
+        const url = tail ? part.slice(0, -tail.length) : part
+        return (
+          <span key={i}>
+            <span className="print:hidden">{url}</span>
+            <span className="hidden print:inline">{printHost(url)}</span>
+            {tail}
+          </span>
+        )
+      })}
+    </>
+  )
 }
 
 /** The page a cell was judged on: the full address on screen, the domain on paper. */
