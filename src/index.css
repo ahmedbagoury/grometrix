@@ -72,16 +72,19 @@
 /* Screen: the print shell is scaffolding and must not touch the layout.
    These come BEFORE the print block on purpose: a later rule of equal
    specificity wins, and the print rules have to be the later ones. */
+/* Direct children only: a real table inside the report (the comparison table)
+   keeps its columns on screen. A descendant selector here stacked every cell
+   in it and hid its header. */
 .report-print-shell,
 .report-print-shell > tbody,
 .report-print-shell > thead,
-.report-print-shell tr,
-.report-print-shell td {
+.report-print-shell > tbody > tr,
+.report-print-shell > tbody > tr > td {
   display: block;
   width: 100%;
 }
 
-.report-print-shell thead {
+.report-print-shell > thead {
   display: none;
 }
 
