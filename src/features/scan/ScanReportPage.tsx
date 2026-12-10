@@ -88,6 +88,8 @@ export function ScanReportPage() {
   const [scan, setScan] = useState<SiteScan | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [shareSlug, setShareSlug] = useState<string | null>(null)
+  const [sharing, setSharing] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -97,6 +99,7 @@ export function ScanReportPage() {
       const found = await repo.getScan(scanId)
       if (!cancelled) {
         setScan(found)
+        setShareSlug(found?.shareSlug ?? null)
         setLoading(false)
       }
     }
@@ -166,8 +169,6 @@ export function ScanReportPage() {
     }
   }
 
-  const [shareSlug, setShareSlug] = useState<string | null>(scan.shareSlug ?? null)
-  const [sharing, setSharing] = useState(false)
   const shareUrl = shareSlug ? `${window.location.origin}${window.location.pathname}#/r/${shareSlug}` : ''
 
   const share = async () => {
