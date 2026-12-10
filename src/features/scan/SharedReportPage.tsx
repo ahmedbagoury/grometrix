@@ -181,7 +181,10 @@ export function SharedReportPage() {
         </div>
       </header>
 
-      <nav aria-label="Report sections" className="mb-6 flex flex-wrap items-center gap-1 border-b border-line print:hidden">
+      <nav aria-label="Report sections" className="mb-6 print:hidden">
+        {/* One row that scrolls on a phone rather than wrapping into a second
+            line with the copy button stranded under it. */}
+        <div className="-mx-6 flex items-center gap-1 overflow-x-auto border-b border-line px-6 sm:mx-0 sm:px-0">
         {REPORT_SECTIONS.map((entry) => {
           const active = entry.key === section
           return (
@@ -192,21 +195,24 @@ export function SharedReportPage() {
               aria-current={active ? 'page' : undefined}
               className={
                 active
-                  ? 'rounded-t-btn border-b-2 border-ink px-3 py-2 text-meta font-medium text-ink'
-                  : 'rounded-t-btn border-b-2 border-transparent px-3 py-2 text-meta text-muted hover:text-ink'
+                  ? 'shrink-0 whitespace-nowrap rounded-t-btn border-b-2 border-ink px-3 py-2 text-meta font-medium text-ink'
+                  : 'shrink-0 whitespace-nowrap rounded-t-btn border-b-2 border-transparent px-3 py-2 text-meta text-muted hover:text-ink'
               }
             >
               {entry.label}
             </button>
           )
         })}
-        <button
-          type="button"
-          onClick={() => void copySectionLink()}
-          className="ml-auto rounded-btn px-3 py-2 text-micro text-muted hover:text-ink"
-        >
-          {copied ? 'Link copied' : 'Copy link to this section'}
-        </button>
+        </div>
+        <div className="mt-2 flex justify-end">
+          <button
+            type="button"
+            onClick={() => void copySectionLink()}
+            className="rounded-btn px-2 py-1 text-micro text-muted hover:text-ink"
+          >
+            {copied ? 'Link copied' : 'Copy link to this section'}
+          </button>
+        </div>
       </nav>
 
       <ReportBody report={report} section={section} />
