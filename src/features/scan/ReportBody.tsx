@@ -22,7 +22,6 @@ import {
   everyFinding,
   relatedFindings,
   summarise,
-  uniqueScreenshots,
   type Finding,
   type PriorityKey,
   type StatusKey,
@@ -101,7 +100,6 @@ function FindingCard({
   finding,
   index,
   report,
-  repeatOf,
   related = [],
   open,
   onToggle,
@@ -109,12 +107,11 @@ function FindingCard({
   finding: Finding
   index: number
   report: ScanReport
-  repeatOf: number | null
   related?: Finding[]
   open: boolean
   onToggle: () => void
 }) {
-  const hasImage = Boolean(finding.sourceUrl) && repeatOf === null && Boolean(pageFor(report, finding.sourceUrl)?.screenshotUrl)
+  const hasImage = Boolean(finding.sourceUrl) && Boolean(pageFor(report, finding.sourceUrl)?.screenshotUrl)
   const behind = finding.sourceUrl ? pageFor(report, finding.sourceUrl) : undefined
   const behindUnread = behind ? !readOutcome(behind).read : false
   const detailId = `finding-detail-${finding.id}`
@@ -132,7 +129,9 @@ function FindingCard({
           >
             <span className="min-w-0 flex-1">
               <span className="block text-[17px] font-semibold leading-snug text-ink sm:text-[18px]">{finding.title}</span>
-              <span className="mt-1 block max-w-[62ch] text-[13px] leading-relaxed text-muted">{finding.impact || finding.observed}</span>
+              {!open && saysSomethingNew(finding.impact, finding.title) ? (
+                <span className="mt-1 block max-w-[62ch] text-[13px] leading-relaxed text-muted print:hidden">{finding.impact}</span>
+              ) : null}
             </span>
             <span className="flex shrink-0 items-center gap-2">
               <span aria-hidden className="w-3 text-right text-[13px] text-muted">{open ? '\u2212' : '+'}</span>
@@ -144,22 +143,22 @@ function FindingCard({
               <span className={finding.priority === 'critical' ? 'font-medium text-critical' : 'font-medium text-ink'}>
                 {finding.priority === 'critical' ? 'Critical' : `${finding.priority[0].toUpperCase()}${finding.priority.slice(1)} priority`}
               </span>
-            ) : (
-              <span>No saved priority</span>
-            )}
+            ) : null}
             {finding.sourceUrl ? <span>{evidenceLabel(finding.sourceUrl)}</span> : null}
             {hasImage ? <span>Saved screenshot</span> : null}
           </div>
 
           <div id={detailId} className={open ? 'mt-3' : 'mt-3 hidden print:block'}>
-            <div className={hasImage ? 'grid gap-6 lg:grid-cols-5' : ''}>
+            <div className={hasImage ? 'finding-media grid gap-6 lg:grid-cols-5' : ''}>
               <div className={hasImage ? 'lg:col-span-3' : ''}>
                 <dl className="space-y-3">
-                  <div>
-                    <dt className="text-micro font-medium uppercase tracking-wide text-muted">What we observed</dt>
-                    <dd className="mt-1 text-body text-ink">{finding.observed}</dd>
-                  </div>
-                  {finding.impact ? (
+                  {saysSomethingNew(finding.observed, finding.title) ? (
+                    <div>
+                      <dt className="text-micro font-medium uppercase tracking-wide text-muted">What we observed</dt>
+                      <dd className="mt-1 text-body text-ink">{finding.observed}</dd>
+                    </div>
+                  ) : null}
+                  {saysSomethingNew(finding.impact, finding.observed) && saysSomethingNew(finding.impact, finding.title) ? (
                     <div>
                       <dt className="text-micro font-medium uppercase tracking-wide text-muted">Why it matters</dt>
                       <dd className="mt-1 text-body text-ink">{finding.impact}</dd>
@@ -219,9 +218,6 @@ function FindingCard({
                       </dd>
                     </div>
                   ) : null}
-                  {!hasImage && repeatOf !== null ? (
-                    <p className="text-micro text-muted">The page behind this finding is shown at finding {repeatOf}.</p>
-                  ) : null}
                 </dl>
               </div>
               {hasImage ? (
@@ -248,6 +244,15 @@ function readDate(iso: string | undefined): string {
  * was read, where it was read, and when. A check the client has no equivalent
  * for says so instead of being scored as a win or a loss.
  */
+/** True when `line` adds something the reader has not just been told. */
+function saysSomethingNew(line: string | undefined, alreadySaid: string | undefined): boolean {
+  const norm = (text: string | undefined) =>
+    (text ?? '').replace(/\s+/g, ' ').trim().replace(/[.\u2026]+$/, '').toLowerCase()
+  const a = norm(line)
+  if (!a) return false
+  return a !== norm(alreadySaid)
+}
+
 const matrixWord: Record<'pass' | 'fail' | 'unknown', string> = {
   pass: 'Yes',
   fail: 'No',
@@ -369,7 +374,7 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
         ))}
       </div>
 
-      <div className="mt-6 hidden overflow-x-auto md:block">
+      <div className="mt-6 hidden overflow-x-auto md:block print:block">
         <table className="w-full min-w-[760px] table-fixed border-collapse text-meta">
           <thead>
             <tr className="border-b border-line text-left align-bottom">
@@ -453,8 +458,8 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
       {/* A table needs width. On a phone the same comparison is read one check
           at a time: the four answers side by side, detail on tap, nothing to
           scroll sideways. */}
-      <p className="mt-4 text-micro text-muted md:hidden">Tap a check to read what each site did.</p>
-      <ul className="mt-2 divide-y divide-line md:hidden">
+      <p className="mt-4 text-micro text-muted md:hidden print:hidden">Tap a check to read what each site did.</p>
+      <ul className="mt-2 divide-y divide-line md:hidden print:hidden">
         {ids.map((id) => {
           const client = clientById.get(id)
           const cells = [
@@ -666,7 +671,6 @@ function SectionOverview({ report, findings, nav }: {report: ScanReport; finding
   const peers = new Set((report.competitors ?? []).filter(peer => peer.reached && peer.checks.length > 0).map(peer => peer.finalUrl.replace(/\/$/, ''))).size
   const critical = findings.filter(finding => finding.priority === 'critical').length
   const high = findings.filter(finding => finding.priority === 'high').length
-  const unclassified = findings.filter(finding => finding.priority === 'none').length
   const unreadHere = new Set(report.pages.filter(page => !readOutcome(page).read).map(page => page.url))
   const moves = actionPlan(readActions(report), findings, unreadHere).sort((a, b) => a.order - b.order)
   const first = moves[0]
@@ -680,7 +684,7 @@ function SectionOverview({ report, findings, nav }: {report: ScanReport; finding
   return (
     <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr] lg:items-start">
       <div className="space-y-4">
-        <section aria-labelledby="what-it-does" className="rounded-card border border-line bg-white p-4 sm:p-6">
+        <section aria-labelledby="what-it-does" className="rounded-card border border-line bg-white p-4 print:break-inside-avoid sm:p-6">
           <h2 id="what-it-does" className="text-[22px] font-semibold leading-tight tracking-tight sm:text-[26px]">What the company does</h2>
           <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink">
             {isUnknown(report.business.whatItIs) ? 'The recorded pages do not establish what this business offers.' : report.business.whatItIs}
@@ -691,11 +695,6 @@ function SectionOverview({ report, findings, nav }: {report: ScanReport; finding
             {critical > 0 ? `, ${critical} marked critical` : ''}
             {high > 0 ? `, ${high} marked high priority` : ''}.
           </p>
-          {unclassified > 0 ? (
-            <p className="mt-1 text-[12px] text-muted">
-              {unclassified} {unclassified === 1 ? 'finding has' : 'findings have'} no saved priority, so {unclassified === 1 ? 'it is' : 'they are'} left out of the priority wording above.
-            </p>
-          ) : null}
         </section>
 
         {worst ? (
@@ -712,13 +711,13 @@ function SectionOverview({ report, findings, nav }: {report: ScanReport; finding
 
         <section aria-labelledby="who-it-serves" className="rounded-card border border-line bg-white p-4 sm:p-6">
           <h2 id="who-it-serves" className="text-[15px] font-semibold tracking-tight">Who it serves</h2>
-          <p className="mt-1 max-w-[62ch] text-[14px] leading-relaxed text-muted">{statedAudience ? audience : 'The report has no stated audience.'}</p>
+          <p className="mt-1 max-w-[62ch] text-[14px] leading-relaxed text-muted">{statedAudience ? audience : 'The pages read do not say who this is for.'}</p>
           {market && !market.startsWith('the country') ? <p className="mt-2 text-[13px] text-muted">Comparison market: {market}</p> : null}
         </section>
       </div>
 
       <div className="space-y-4 lg:sticky lg:top-24">
-        <section aria-labelledby="first-move" className="rounded-card border border-line bg-accent-soft p-4 sm:p-6">
+        <section aria-labelledby="first-move" className="rounded-card border border-line bg-accent-soft p-4 print:break-inside-avoid sm:p-6">
           <p className="text-[11px] font-semibold uppercase tracking-widest text-accent-ink">Recommended first move</p>
           <h2 id="first-move" className="mt-2 text-[19px] font-semibold leading-tight tracking-tight sm:text-[22px]">{first ? first.text : 'No first action was recorded'}</h2>
           {first?.sourceUrl ? <a href={first.sourceUrl} target="_blank" rel="noreferrer" className="mt-3 block break-all text-[13px] text-accent-ink underline underline-offset-2">{evidenceLabel(first.sourceUrl)}</a> : null}
@@ -726,7 +725,7 @@ function SectionOverview({ report, findings, nav }: {report: ScanReport; finding
         </section>
 
         {rest.length > 0 ? (
-          <section aria-labelledby="also-recorded" className="rounded-card border border-line bg-white p-4 sm:p-5">
+          <section aria-labelledby="also-recorded" className="rounded-card border border-line bg-white p-4 print:break-inside-avoid sm:p-5">
             <h2 id="also-recorded" className="text-[15px] font-semibold tracking-tight">Also recorded</h2>
             <ul className="mt-2 divide-y divide-line">
               {rest.map((finding) => (
@@ -809,7 +808,7 @@ export function ReportBody({
   const actionBands: { key: 'NOW' | 'NEXT' | 'LATER'; label: string; hint: string }[] = [
     { key: 'NOW', label: 'Now', hint: 'closes a high or critical finding' },
     { key: 'NEXT', label: 'Next', hint: 'closes a medium finding' },
-    { key: 'LATER', label: 'Later', hint: 'low, or no priority saved' },
+    { key: 'LATER', label: 'Later', hint: 'the rest of the recorded steps' },
   ]
   const related = relatedFindings(findings)
   const [query, setQuery] = useState('')
@@ -832,7 +831,6 @@ export function ReportBody({
   const byPriority = [...findings].sort(
     (a, b) => priorityOrder.indexOf(a.priority) - priorityOrder.indexOf(b.priority),
   )
-  const shots = uniqueScreenshots(byPriority)
   const numbering = new Map(byPriority.map((finding, index) => [finding.id, index + 1]))
   const needle = query.trim().toLowerCase()
   const searched = needle
@@ -849,7 +847,7 @@ export function ReportBody({
         label: key === 'none' ? 'No priority' : `${key[0].toUpperCase()}${key.slice(1)}`,
         count: searched.filter((finding) => finding.priority === key).length,
       }))
-      .filter((chip) => chip.count > 0),
+      .filter((chip) => chip.count > 0 && chip.key !== 'none'),
   ]
   const counts = scanCounts(report)
   const audienceSaid = Boolean(report.business.audience) && !/does not say/i.test(report.business.audience)
@@ -1047,13 +1045,6 @@ export function ReportBody({
                       index={numbering.get(finding.id) ?? index + 1}
                       report={report}
                       related={related.get(finding.id) ?? []}
-                      repeatOf={
-                        finding.sourceUrl &&
-                        shots.get(finding.sourceUrl) !== undefined &&
-                        shots.get(finding.sourceUrl) !== numbering.get(finding.id)
-                          ? (shots.get(finding.sourceUrl) as number)
-                          : null
-                      }
                       open={allOpen || openIds.has(finding.id)}
                       onToggle={() =>
                         setOpenIds((current) => {
@@ -1102,10 +1093,10 @@ export function ReportBody({
                     </div>
                     <ol className="mt-3 space-y-3">
                       {steps.map((step) => (
-                        <li key={`${step.order}-${step.text}`} className="rounded-card border border-line px-4 py-3">
+                        <li key={`${step.order}-${step.text}`} className="rounded-card border border-line px-4 py-3 print:break-inside-avoid">
                           <div className="flex items-start gap-3">
                             <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-micro font-medium text-accent-ink">
-                              {step.order}
+                              {plan.indexOf(step) + 1}
                             </span>
                             <div className="min-w-0 flex-1">
                               <p className="text-body font-medium text-ink">{step.text}</p>
@@ -1140,16 +1131,8 @@ export function ReportBody({
                   </section>
                 )
               })}
-              {actions.length > plan.length ? (
-                <p className="text-micro text-muted">
-                  {actions.length - plan.length} recorded {actions.length - plan.length === 1 ? 'step is' : 'steps are'} left
-                  out because the page behind {actions.length - plan.length === 1 ? 'it was' : 'them was'} not read. Those pages
-                  are named under Pages not read in this scan.
-                </p>
-              ) : null}
               <p className="text-micro text-muted">
-                A step is here because the scan recorded it, not because a date was agreed. The band follows the saved priority
-                of the finding each step closes, so the most costly problems come first.
+                The steps follow the order the scan recorded, most costly first. Nothing here carries a date.
               </p>
             </div>
           )}
@@ -1287,4 +1270,4 @@ export function ReportBody({
       </div>
     </div>
   )
-}
+                  }
