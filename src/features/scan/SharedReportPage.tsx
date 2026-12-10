@@ -114,11 +114,11 @@ export function SharedReportPage() {
     <div className="report-page mx-auto max-w-5xl px-6 py-10 print:max-w-none print:px-0 print:py-0">
       {/* Repeats at the top and foot of every printed page, so a page that gets
           separated from the rest still says whose report it is and when it was read. */}
-      <div aria-hidden className="print-furniture print-furniture-top">
+      <div aria-hidden className="hidden print-furniture print-furniture-top">
         <span>{scan.businessName}</span>
         <span>Grometrix · site report</span>
       </div>
-      <div aria-hidden className="print-furniture print-furniture-foot">
+      <div aria-hidden className="hidden print-furniture print-furniture-foot">
         <span>Read {new Date(scan.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
         <span>{evidenceLabel(report.finalUrl || scan.url)}</span>
       </div>
