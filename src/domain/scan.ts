@@ -100,6 +100,8 @@ export interface ScanCompetitor {
   error?: string
   currency: string | null
   prices: string[]
+  /** Why this business counts as a peer, in one line, from what was read. */
+  reason?: string
   checks: { id: string; label: string; state: 'pass' | 'fail' | 'unknown'; detail: string; evidenceUrl: string | null }[]
 }
 
