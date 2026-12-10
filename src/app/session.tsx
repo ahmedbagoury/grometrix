@@ -17,6 +17,8 @@ interface SessionValue {
   signInDemo: (userId: string) => void
   signIn: (email: string, password: string, remember?: boolean) => Promise<void>
   signOut: () => Promise<void>
+  /** Ends every session this account has, on every device. */
+  signOutEverywhere: () => Promise<void>
 }
 
 const SessionContext = createContext<SessionValue | null>(null)
@@ -25,6 +27,10 @@ const DEMO_SESSION_KEY = 'grometrix.demo.session'
 /** 'yes' keeps the session after the browser closes; 'no' ends it with the tab session. */
 const REMEMBER_KEY = 'grometrix.remember'
 const SESSION_OPEN_KEY = 'grometrix.session-open'
+/** A session left untouched for this long is ended, so a lost phone stops being a way in. */
+const LAST_ACTIVE_KEY = 'grometrix.last-active'
+const IDLE_DAYS = 30
+const IDLE_MS = IDLE_DAYS * 24 * 60 * 60 * 1000
 
 async function loadSupabaseProfile(client: SupabaseClient): Promise<AppUser | null> {
   const { data: auth } = await client.auth.getUser()
@@ -102,6 +108,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           if (active) setUser(null)
           return
         }
+        let lastActive = 0
+        try {
+          lastActive = Number(localStorage.getItem(LAST_ACTIVE_KEY) ?? '0')
+        } catch {
+          // Storage unavailable: skip the idle check rather than lock a working session.
+        }
+        if (lastActive > 0 && Date.now() - lastActive > IDLE_MS) {
+          await supabase.auth.signOut({ scope: 'global' })
+          try {
+            localStorage.removeItem(LAST_ACTIVE_KEY)
+          } catch {
+            // Ignore.
+          }
+          if (active) setUser(null)
+          return
+        }
         const profile = await loadSupabaseProfile(supabase)
         if (active) setUser(profile)
       } catch (cause) {
@@ -157,6 +179,38 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [supabase],
   )
 
+  // Any use of the app counts as activity, recorded at most once a minute.
+  useEffect(() => {
+    if (!user) return
+    let last = 0
+    const touch = () => {
+      const now = Date.now()
+      if (now - last < 60_000) return
+      last = now
+      try {
+        localStorage.setItem(LAST_ACTIVE_KEY, String(now))
+      } catch {
+        // Ignore storage failures.
+      }
+    }
+    touch()
+    const events = ['pointerdown', 'keydown', 'visibilitychange'] as const
+    for (const event of events) document.addEventListener(event, touch)
+    return () => {
+      for (const event of events) document.removeEventListener(event, touch)
+    }
+  }, [user])
+
+  const signOutEverywhere = useCallback(async () => {
+    if (supabase) await supabase.auth.signOut({ scope: 'global' })
+    try {
+      localStorage.removeItem(LAST_ACTIVE_KEY)
+    } catch {
+      // Ignore.
+    }
+    setUser(null)
+  }, [supabase])
+
   const signOut = useCallback(async () => {
     if (supabase) await supabase.auth.signOut()
     try {
@@ -177,6 +231,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     signInDemo,
     signIn,
     signOut,
+    signOutEverywhere,
   }
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
