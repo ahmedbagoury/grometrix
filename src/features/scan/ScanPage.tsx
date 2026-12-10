@@ -225,7 +225,7 @@ export function ScanPage() {
 
       <p className="mt-4 text-micro text-muted">
         Nothing is invented: where the site does not say something, the report says it is not known. The written
-        reading needs a Gemini key on the project; without one the report is the mechanical checks only, and says so.
+        reading needs a model key on the project; without one the report is the mechanical checks only, and says so.
       </p>
     </div>
   )

@@ -119,7 +119,7 @@ export function evidenceLabel(url: string | null): string {
 export function modelSummary(report: ScanReport): string {
   if (report.model.used) return `Written reading by ${report.model.name ?? 'the model'}, every point tied to the page it came from.`
   if (report.error) return report.error
-  return report.model.note || 'Mechanical checks only: no written analysis without a Gemini key.'
+  return report.model.note || 'Mechanical checks only: no written analysis without a model key.'
 }
 
 /** Counts for the summary line. Failing checks are what the report turns into gaps. */

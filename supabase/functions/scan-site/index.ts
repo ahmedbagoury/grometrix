@@ -9,14 +9,17 @@
 //  - Mechanical checks run here, server side, because the browser cannot fetch
 //    another origin. They need no key: pages found, titles, descriptions, alt
 //    text, prices, contact and terms pages, sitemap, staging markers.
-//  - The written reading of the site needs GEMINI_API_KEY (set as a function
-//    secret). Without it the function still answers, with the mechanical gaps and
-//    a note saying the written analysis needs the key.
+//  - The written reading of the site needs OPENROUTER_API_KEY (set as a function
+//    secret) and a free model id in OPENROUTER_MODEL. Without them the function
+//    still answers, with the mechanical gaps and a note saying the written
+//    analysis needs the key.
 //
 // Nothing here invents a fact about the business: unknown stays unknown.
 
 interface ScanRequest {
   url?: string
+  /** Optional free OpenRouter model id, so models can be compared without a redeploy. */
+  model?: string
   context?: string
   links?: string[]
   documents?: { filename?: string; excerpt?: string }[]
@@ -55,6 +58,16 @@ const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+const DEFAULT_MODEL = 'google/gemma-4-31b-it:free'
+
+/** Free model ids only: OpenRouter marks them with a ':free' suffix. */
+function isFreeModelId(candidate: unknown): boolean {
+  if (typeof candidate !== 'string') return false
+  const id = candidate.trim()
+  if (!id.endsWith(':free')) return false
+  return /^[A-Za-z0-9][A-Za-z0-9._:\/~-]{2,120}$/.test(id)
 }
 
 const USER_AGENT =
@@ -346,11 +359,11 @@ function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: bo
   return checks
 }
 
-async function callGemini(
+async function callModel(
   model: string,
   apiKey: string,
   payload: { url: string; pages: PageResult[]; excerpts: { url: string; text: string }[]; checks: Check[]; context: string; documents: { filename?: string; excerpt?: string }[] },
-): Promise<{ analysis: GeminiAnalysis | null; note: string }> {
+): Promise<{ analysis: ModelAnalysis | null; note: string }> {
   const system = [
     'You read a business website the way a buyer does in the first ten minutes.',
     'Return JSON only, no markdown. Use plain sentences a business owner understands, no jargon, no scores.',
@@ -367,6 +380,7 @@ async function callGemini(
     title: page.title,
     description: page.description,
     h1: page.h1,
+    opening: page.opening,
     words: page.words,
     imagesWithoutAlt: page.imagesWithoutAlt,
     prices: page.prices,
@@ -383,34 +397,63 @@ async function callGemini(
   })
 
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 45_000)
+  const timer = setTimeout(() => controller.abort(), 60_000)
   try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: system }] },
-          contents: [{ role: 'user', parts: [{ text: user }] }],
-          generationConfig: { temperature: 0.2, responseMimeType: 'application/json', maxOutputTokens: 2048 },
-        }),
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+        'HTTP-Referer': 'https://ahmedbagoury.github.io/grometrix/',
+        'X-Title': 'GROMETRIX site scan',
       },
-    )
+      body: JSON.stringify({
+        model,
+        temperature: 0.2,
+        max_tokens: 2400,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+    })
     if (!response.ok) {
       const detail = await response.text()
       return { analysis: null, note: `The model answered ${response.status}: ${detail.slice(0, 200)}` }
     }
     const body = await response.json()
-    const text: string = body?.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? '').join('') ?? ''
-    const parsed = JSON.parse(text) as GeminiAnalysis
+    const text: string = body?.choices?.[0]?.message?.content ?? ''
+    const parsed = parseAnalysis(text)
+    if (!parsed) return { analysis: null, note: 'The model answered with something that was not JSON.' }
     return { analysis: parsed, note: '' }
   } catch (error) {
     return { analysis: null, note: error instanceof Error ? error.message : 'The model call failed.' }
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** Models sometimes wrap JSON in a fence or add a sentence around it. */
+function parseAnalysis(text: string): ModelAnalysis | null {
+  const trimmed = (text || '').trim()
+  if (!trimmed) return null
+  const candidates = [trimmed]
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if (fenced) candidates.push(fenced[1].trim())
+  const first = trimmed.indexOf('{')
+  const last = trimmed.lastIndexOf('}')
+  if (first >= 0 && last > first) candidates.push(trimmed.slice(first, last + 1))
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate) as ModelAnalysis
+      if (parsed && typeof parsed === 'object') return parsed
+    } catch {
+      // Try the next shape.
+    }
+  }
+  return null
 }
 
 /** One plain sentence for what a visitor meets on this page. Never a verdict. */
@@ -438,7 +481,7 @@ function pageWalk(page: PageResult): string {
   return `${name} ${said}, and ${extras.join('; ')}.`
 }
 
-interface GeminiAnalysis {
+interface ModelAnalysis {
   business?: { name?: string; whatItIs?: string; audience?: string }
   buyerView?: { text?: string; sourceUrl?: string; quote?: string }[]
   gaps?: { gap?: string; closes?: string; sourceUrl?: string; quote?: string }[]
@@ -532,8 +575,11 @@ Deno.serve(async (request: Request) => {
   const robots = await fetchPage(new URL('/robots.txt', origin).toString())
   const checks = buildChecks(pages, (sitemap.status ?? 0) > 0 && (sitemap.status ?? 500) < 400, (robots.status ?? 0) > 0 && (robots.status ?? 500) < 400)
 
-  const apiKey = (Deno.env.get('GEMINI_API_KEY') ?? '').trim()
-  const model = (Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.0-flash').trim()
+  const apiKey = (Deno.env.get('OPENROUTER_API_KEY') ?? '').trim()
+  const defaultModel = (Deno.env.get('OPENROUTER_MODEL') ?? DEFAULT_MODEL).trim()
+  // A caller may pick another model, but only a free one: this project runs on
+  // free plans only, and a typo must not route a request to a paid model.
+  const model = isFreeModelId(body.model) ? (body.model ?? '').trim() : defaultModel
   const allowedUrls = pages.map((page) => page.url)
 
   let business: { name: string; whatItIs: string; audience: string } | null = null
@@ -543,7 +589,7 @@ Deno.serve(async (request: Request) => {
   let modelNote = ''
 
   if (apiKey) {
-    const result = await callGemini(model, apiKey, {
+    const result = await callModel(model, apiKey, {
       url: target.toString(),
       pages,
       excerpts,
@@ -626,12 +672,13 @@ Deno.serve(async (request: Request) => {
     pages,
     model: {
       used: modelUsed,
+      id: model,
       name: modelUsed ? model : null,
       note: modelUsed
         ? ''
         : apiKey
           ? `The model call failed (${modelNote}), so this report is the mechanical checks only.`
-          : 'Written analysis needs a Gemini API key. This report is the mechanical checks only: what the pages say, what is missing, and what closes each gap.',
+          : 'Written analysis needs a model key (OPENROUTER_API_KEY) on the project. This report is the mechanical checks only: what the pages say, what is missing, and what closes each gap.',
     },
   })
 })
