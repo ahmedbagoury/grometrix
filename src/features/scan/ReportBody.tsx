@@ -17,6 +17,7 @@ import {
   type ScanReport,
 } from '@/domain/scan'
 import {
+  actionPlan,
   readActions,
   everyFinding,
   relatedFindings,
@@ -585,7 +586,8 @@ function SectionOverview({ report, findings, nav }: {report: ScanReport; finding
   const critical = findings.filter(finding => finding.priority === 'critical').length
   const high = findings.filter(finding => finding.priority === 'high').length
   const unclassified = findings.filter(finding => finding.priority === 'none').length
-  const moves = [...readActions(report)].sort((a, b) => a.order - b.order)
+  const unreadHere = new Set(report.pages.filter(page => !readOutcome(page).read).map(page => page.url))
+  const moves = actionPlan(readActions(report), findings, unreadHere).sort((a, b) => a.order - b.order)
   const first = moves[0]
   const order = ['critical', 'high', 'medium', 'low', 'none']
   const ranked = [...findings].sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority))
@@ -721,6 +723,13 @@ export function ReportBody({
     return !page || readOutcome(page).read
   })
   const limits = every.limits
+  const unreadUrls = new Set(report.pages.filter((page) => !readOutcome(page).read).map((page) => page.url))
+  const plan = actionPlan(actions, findings, unreadUrls)
+  const actionBands: { key: 'NOW' | 'NEXT' | 'LATER'; label: string; hint: string }[] = [
+    { key: 'NOW', label: 'Now', hint: 'closes a high or critical finding' },
+    { key: 'NEXT', label: 'Next', hint: 'closes a medium finding' },
+    { key: 'LATER', label: 'Later', hint: 'low, or no priority saved' },
+  ]
   const related = relatedFindings(findings)
   const [query, setQuery] = useState('')
   const [priority, setPriority] = useState<'all' | PriorityKey>('all')
@@ -771,7 +780,7 @@ export function ReportBody({
   const costRank: Record<string, number> = { critical: 0, 'needs-improvement': 1, opportunity: 2, good: 3, unknown: 4 }
   // The report's own action plan, in its own order. Falls back to the summary's
   // three moves when the plan is empty, never to an invented step.
-  const moves = actions.length > 0 ? actions.slice(0, 3) : summary.top
+  const moves = plan.length > 0 ? plan.slice(0, 3) : summary.top
   const costing = [...findings]
     .sort((a, b) => (costRank[a.status] ?? 5) - (costRank[b.status] ?? 5))
     .slice(0, 3)
@@ -983,22 +992,84 @@ export function ReportBody({
 
       <div className={panel('actions')}>
       <Card>
-        <CardHeader title="What to do, in this order" description="One step per line. Nothing here needs a decision first." />
+        <CardHeader
+          title="What to do, in this order"
+          description="Every recommendation the scan recorded, grouped by how much it costs to leave undone. No dates are set, because the scan records none."
+          action={
+            <span className="text-micro text-muted">
+              {plan.length} {plan.length === 1 ? 'recommendation' : 'recommendations'}
+            </span>
+          }
+        />
         <CardBody>
-          <ol className="space-y-4">
-            {actions.map((action) => (
-              <li key={`${action.order}-${action.text}`} className="flex gap-3">
-                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-micro font-medium text-accent-ink">
-                  {action.order}
-                </span>
-                <div>
-                  <p className="text-body text-ink">{action.text}</p>
-                  {action.band ? <p className="mt-0.5 text-micro text-muted">{action.band}</p> : null}
-                  {action.sourceUrl ? <Evidence url={action.sourceUrl} /> : null}
-                </div>
-              </li>
-            ))}
-          </ol>
+          {plan.length === 0 ? (
+            <p className="text-body text-muted">No recommendation was recorded. That is not the same as nothing to do.</p>
+          ) : (
+            <div className="space-y-7">
+              {actionBands.map(({ key, label, hint }) => {
+                const steps = plan.filter((step) => step.band === key)
+                if (steps.length === 0) return null
+                return (
+                  <section key={key}>
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      <h3 className="text-section text-ink">{label}</h3>
+                      <span className="text-micro text-muted">
+                        {steps.length} {steps.length === 1 ? 'step' : 'steps'} · {hint}
+                      </span>
+                    </div>
+                    <ol className="mt-3 space-y-3">
+                      {steps.map((step) => (
+                        <li key={`${step.order}-${step.text}`} className="rounded-card border border-line px-4 py-3">
+                          <div className="flex items-start gap-3">
+                            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-micro font-medium text-accent-ink">
+                              {step.order}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-body font-medium text-ink">{step.text}</p>
+                              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted">
+                                {step.finding ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => nav?.open('findings', { finding: step.finding!.id })}
+                                    className="max-w-full text-left underline decoration-line underline-offset-2 hover:text-ink"
+                                  >
+                                    Closes: {step.finding.title}
+                                  </button>
+                                ) : (
+                                  <span>No finding is linked to this step.</span>
+                                )}
+                                {step.sourceUrl ? (
+                                  <a
+                                    href={step.sourceUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="underline decoration-line underline-offset-2 hover:text-ink"
+                                  >
+                                    {evidenceLabel(step.sourceUrl)}
+                                  </a>
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )
+              })}
+              {actions.length > plan.length ? (
+                <p className="text-micro text-muted">
+                  {actions.length - plan.length} recorded {actions.length - plan.length === 1 ? 'step is' : 'steps are'} left
+                  out because the page behind {actions.length - plan.length === 1 ? 'it was' : 'them was'} not read. Those pages
+                  are named under Pages not read in this scan.
+                </p>
+              ) : null}
+              <p className="text-micro text-muted">
+                A step is here because the scan recorded it, not because a date was agreed. The band follows the saved priority
+                of the finding each step closes, so the most costly problems come first.
+              </p>
+            </div>
+          )}
         </CardBody>
       </Card>
       </div>
