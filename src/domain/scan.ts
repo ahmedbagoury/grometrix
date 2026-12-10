@@ -79,8 +79,28 @@ export interface ScanReport {
   actions: ScanAction[]
   checks: ScanCheck[]
   pages: ScanPage[]
+  /** Businesses measured with the same checks, side by side with this one. */
+  competitors?: ScanCompetitor[]
+  /** When the comparator set was read. */
+  competitorsReadAt?: string
   model: ScanModelState
   error?: string
+}
+
+/**
+ * One comparator, measured with exactly the checks the client's own report ran.
+ * Nothing is scored: a row either has a value on both sides or says it does not.
+ */
+export interface ScanCompetitor {
+  url: string
+  finalUrl: string
+  businessName: string
+  readAt: string
+  reached: boolean
+  error?: string
+  currency: string | null
+  prices: string[]
+  checks: { id: string; label: string; state: 'pass' | 'fail' | 'unknown'; detail: string; evidenceUrl: string | null }[]
 }
 
 export interface SiteScan {
