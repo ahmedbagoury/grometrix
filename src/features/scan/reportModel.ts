@@ -27,6 +27,8 @@ export interface Finding {
   quote: string
   /** True when the item is a limit of this reading, not a fact about the business. */
   limit: boolean
+  /** Other pages that show the same defect, when two findings were merged into one. */
+  alsoSeenAt?: string[]
 }
 
 const LIMIT = /not captured in this version|is not captured|cannot be verified from this scan|not verified in this scan/i
@@ -153,6 +155,62 @@ export function readActions(report: ScanReport): ActionStep[] {
   })
 }
 
+const STOP = new Set(
+  'the a an and or of to in on for with is are was were it its this that these those no not be been by as at from so but you your they their has have had do does did which what when where who how than then there here we our us i me my can will would should could if because about into over under more most some any all one two'.split(
+    ' ',
+  ),
+)
+
+function contentWords(text: string): Set<string> {
+  const out = new Set<string>()
+  for (const word of text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/)) {
+    if (word.length > 2 && !STOP.has(word)) out.add(word)
+  }
+  return out
+}
+
+/**
+ * Two findings that describe the same defect read as padding to a client, so
+ * the report keeps one. Merging is deliberately conservative: the two must
+ * share most of their words, and the survivor keeps the other's evidence, fix
+ * and expertise rather than losing them.
+ */
+export function mergeDuplicates(findings: Finding[]): Finding[] {
+  const kept: { finding: Finding; words: Set<string> }[] = []
+  for (const finding of findings) {
+    const words = contentWords(`${finding.observed} ${finding.impact}`)
+    const match = kept.find((entry) => {
+      if (entry.words.size === 0 || words.size === 0) return false
+      let shared = 0
+      for (const word of words) if (entry.words.has(word)) shared += 1
+      return shared >= 5 && shared / Math.min(entry.words.size, words.size) >= 0.65
+    })
+    if (!match) {
+      kept.push({ finding, words })
+      continue
+    }
+    const survivor = match.finding
+    const alsoSeenAt = new Set(survivor.alsoSeenAt ?? [])
+    if (finding.sourceUrl && finding.sourceUrl !== survivor.sourceUrl) alsoSeenAt.add(finding.sourceUrl)
+    for (const url of finding.alsoSeenAt ?? []) if (url !== survivor.sourceUrl) alsoSeenAt.add(url)
+    const longer = finding.observed.length > survivor.observed.length
+    const merged: Finding = {
+      ...survivor,
+      title: longer ? finding.title : survivor.title,
+      observed: longer ? finding.observed : survivor.observed,
+      impact: survivor.impact.length >= finding.impact.length ? survivor.impact : finding.impact,
+      closes: survivor.closes || finding.closes,
+      service: survivor.service || finding.service,
+      priority: survivor.priority === 'critical' || finding.priority === 'critical' ? 'critical' : survivor.priority,
+      status: survivor.status === 'critical' || finding.status === 'critical' ? 'critical' : survivor.status,
+      alsoSeenAt: alsoSeenAt.size > 0 ? [...alsoSeenAt] : undefined,
+    }
+    match.finding = merged
+    for (const word of words) match.words.add(word)
+  }
+  return kept.map((entry) => entry.finding)
+}
+
 export const checkStatus: Record<ScanCheck['state'], StatusKey> = {
   pass: 'good',
   fail: 'needs-improvement',
@@ -173,7 +231,7 @@ export function summarise(report: ScanReport): ReportSummary {
   const gaps = report.gaps.map(readGap)
   const buyer = report.buyerView.map(readBuyerPoint)
   const actions = readActions(report)
-  const findings = [...gaps, ...buyer].filter((finding) => !finding.limit)
+  const findings = mergeDuplicates([...buyer, ...gaps].filter((finding) => !finding.limit))
   return {
     critical: findings.filter((finding) => finding.status === 'critical').length,
     improvements: findings.filter((finding) => finding.status === 'needs-improvement').length,
@@ -188,7 +246,7 @@ export function summarise(report: ScanReport): ReportSummary {
 export function splitLimits(report: ScanReport): { findings: Finding[]; limits: Finding[] } {
   const all = [...report.buyerView.map(readBuyerPoint), ...report.gaps.map(readGap)]
   return {
-    findings: all.filter((finding) => !finding.limit),
+    findings: mergeDuplicates(all.filter((finding) => !finding.limit)),
     limits: all.filter((finding) => finding.limit),
   }
 }
@@ -197,10 +255,9 @@ export function splitLimits(report: ScanReport): { findings: Finding[]; limits: 
  * Screenshots repeat because findings cite the same page. The page shows each
  * render once and points later findings back to it.
  */
-export function uniqueScreenshots(report: ScanReport): Map<string, number> {
+export function uniqueScreenshots(items: { sourceUrl: string | null }[]): Map<string, number> {
   const seen = new Map<string, number>()
-  const all = [...report.buyerView, ...report.gaps]
-  all.forEach((item, index) => {
+  items.forEach((item, index) => {
     const url = item.sourceUrl
     if (!url) return
     if (!seen.has(url)) seen.set(url, index + 1)
