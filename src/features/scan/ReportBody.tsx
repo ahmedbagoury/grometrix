@@ -182,6 +182,21 @@ function groupFindings(findings: Finding[]): { title: string; items: { finding: 
 }
 
 /**
+ * The report's sections. The client's page shows one at a time; the printed
+ * report always contains all of them, so a PDF never depends on which tab
+ * happened to be open when it was printed.
+ */
+export type ReportSection = 'overview' | 'findings' | 'competitors' | 'actions' | 'method'
+
+export const REPORT_SECTIONS: { key: ReportSection; label: string }[] = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'findings', label: 'Findings' },
+  { key: 'competitors', label: 'Competitors' },
+  { key: 'actions', label: 'Actions' },
+  { key: 'method', label: 'Method' },
+]
+
+/**
  * The report body, shared by the consultant's view and the client's link, so
  * both read the same way. Nothing here adds a claim the report did not make:
  * every part is the scanner's own sentence, split for reading.
@@ -190,10 +205,13 @@ export function ReportBody({
   report,
   onRetry,
   retrying,
+  section,
 }: {
   report: ScanReport
   onRetry?: () => void
   retrying?: boolean
+  /** When set, only that section is shown on screen. Printing ignores it. */
+  section?: ReportSection
 }) {
   const summary = summarise(report)
   const actions = readActions(report)
@@ -204,9 +222,14 @@ export function ReportBody({
   const groups = groupFindings(findings)
   const criticalFindings = findings.filter((finding) => finding.status === 'critical')
   const counts = scanCounts(report)
+  // No section given means "show everything", which is what the consultant's
+  // own view does. print:block makes every panel visible on paper.
+  const panel = (key: ReportSection) =>
+    section === undefined || section === key ? '' : 'hidden print:block'
 
   return (
     <div className="space-y-6">
+      <div className={panel('overview')}>
       {/* A report whose written reading failed never looks finished. */}
       {readingIncomplete(report) ? (
         <div role="status" className="rounded-card border border-critical/40 bg-critical/5 px-4 py-3">
@@ -280,7 +303,9 @@ export function ReportBody({
           {report.model.used ? <p className="whitespace-nowrap text-micro text-muted">{modelSummary(report)}</p> : null}
         </CardBody>
       </Card>
+      </div>
 
+      <div className={panel('findings')}>
       <Card>
         <CardHeader
           title="Findings"
@@ -320,7 +345,9 @@ export function ReportBody({
           )}
         </CardBody>
       </Card>
+      </div>
 
+      <div className={panel('actions')}>
       <Card>
         <CardHeader title="What to do, in this order" description="One step per line. Nothing here needs a decision first." />
         <CardBody>
@@ -340,8 +367,10 @@ export function ReportBody({
           </ol>
         </CardBody>
       </Card>
+      </div>
 
       {limits.length > 0 ? (
+        <div className={panel('findings')}>
         <Card>
           <CardHeader
             title="What this reading does not cover"
@@ -358,8 +387,27 @@ export function ReportBody({
             </ul>
           </CardBody>
         </Card>
+        </div>
       ) : null}
 
+      <div className={panel('competitors')}>
+        <Card>
+          <CardHeader
+            title="Competitors"
+            description="The same checks, run on businesses selling the same thing in the same country."
+          />
+          <CardBody>
+            <p className="text-body text-ink">No comparable set for this report.</p>
+            <p className="mt-2 max-w-[62rem] text-meta text-muted">
+              This tab is left empty on purpose. It is filled only with businesses that can be measured the same way
+              this site was, in the same country and the same currency, each row carrying the page it came from and the
+              date it was read. Nothing here is estimated or inferred.
+            </p>
+          </CardBody>
+        </Card>
+      </div>
+
+      <div className={panel('method')}>
       <Card>
         <CardHeader
           title="How this was read"
@@ -395,6 +443,7 @@ export function ReportBody({
           </div>
         </CardBody>
       </Card>
+      </div>
     </div>
   )
 }
