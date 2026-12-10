@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf'
-import { evidenceLabel, modelSummary, pageFor, scanCounts, type SharedScan } from '@/domain/scan'
+import { BRAND_LINE, evidenceLabel, modelSummary, pageFor, scanCounts, type SharedScan } from '@/domain/scan'
 import {
   checkStatus,
   readActions,
@@ -300,12 +300,17 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
   }
 
   const total = doc.getNumberOfPages()
+  // A page printed on its own still says who wrote it, when it was read and
+  // which page of which report it is. The brand stays on one line.
+  const readOn = new Date(scan.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
   for (let index = 1; index <= total; index += 1) {
     doc.setPage(index)
     doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8)
+    doc.setFontSize(7.5)
     doc.setTextColor(...muted)
-    doc.text(`${scan.businessName} · page ${index} of ${total}`, MARGIN, PAGE_H - 10)
+    doc.text(BRAND_LINE, MARGIN, PAGE_H - 9)
+    doc.text(readOn, PAGE_W / 2, PAGE_H - 9, { align: 'center' })
+    doc.text(`page ${index} of ${total}`, PAGE_W - MARGIN, PAGE_H - 9, { align: 'right' })
   }
 
   return doc.output('blob')
