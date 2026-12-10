@@ -141,10 +141,10 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     }
     const width = CONTENT_W * 0.68
     const height = (image.h / image.w) * width
-    const capped = Math.min(height, 92)
+    const capped = Math.min(height, 84)
     // Use the room that is left instead of pushing a whole image to a fresh
     // page, unless what is left is too small to read.
-    if (BOTTOM - y - 14 < 45) {
+    if (BOTTOM - y - 14 < 30) {
       doc.addPage()
       y = MARGIN
     }
