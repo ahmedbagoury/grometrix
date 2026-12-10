@@ -30,7 +30,7 @@ export function CardHeader({
   titleClassName?: string
 }) {
   return (
-    <div className={cn('flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4', className)}>
+    <div className={cn('flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4 print:break-after-avoid print:break-inside-avoid', className)}>
       <div>
         <h3 className={titleClassName ?? 'text-card'}>{title}</h3>
         {description ? <p className="mt-0.5 text-meta text-muted">{description}</p> : null}
