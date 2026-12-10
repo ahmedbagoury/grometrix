@@ -79,3 +79,12 @@ also fired on `push`, so it could build the tree from before `sync-source` finis
 an uploaded archive, and the live site kept serving the previous bundle. The archive route
 cannot change files under `.github/workflows/` (GitHub blocks a `GITHUB_TOKEN` push that edits
 a workflow file), so workflow changes go in through the GitHub file editor.
+
+### Finding editor fix
+
+`FindingEditor` is mounted permanently by the audit page, so its `useState` snapshot of the
+initial finding was taken once, when nothing was selected. Opening Edit on a finding showed a
+blank form and saving from it would have wiped the finding's text. The editor now re-syncs its
+values whenever it opens or the selected finding changes, and `src/tests/finding-editor.test.tsx`
+covers the mount-then-open sequence, saving the loaded values, a new finding starting empty, and
+switching between findings.

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Finding, FindingStatus } from '@/domain/types'
 import { AUDIT_CATEGORIES, EFFORT_LABELS, EVIDENCE_LABELS, PRIORITY_LABELS, SERVICES } from '@/domain/constants'
 import { validateFinding, type FieldErrors } from '@/domain/validation'
@@ -23,6 +23,24 @@ const empty: FindingWrite = {
   service: SERVICES[0],
 }
 
+function toWrite(initial: Finding | null | undefined, allowedCategories: Finding['category'][]): FindingWrite {
+  if (!initial) return { ...empty, category: allowedCategories[0] ?? 'brand' }
+  return {
+    title: initial.title,
+    category: initial.category,
+    problem: initial.problem,
+    evidence: initial.evidence,
+    evidenceSource: initial.evidenceSource,
+    evidenceReference: initial.evidenceReference,
+    impact: initial.impact,
+    recommendation: initial.recommendation,
+    priority: initial.priority,
+    effort: initial.effort,
+    expectedImpact: initial.expectedImpact,
+    service: initial.service,
+  }
+}
+
 export function FindingEditor({
   open,
   initial,
@@ -41,25 +59,21 @@ export function FindingEditor({
   /** When set, evidence can be quoted straight from this business's uploaded documents. */
   businessId?: string | null
 }) {
-  const [values, setValues] = useState<FindingWrite>(
-    initial
-      ? {
-          title: initial.title,
-          category: initial.category,
-          problem: initial.problem,
-          evidence: initial.evidence,
-          evidenceSource: initial.evidenceSource,
-          evidenceReference: initial.evidenceReference,
-          impact: initial.impact,
-          recommendation: initial.recommendation,
-          priority: initial.priority,
-          effort: initial.effort,
-          expectedImpact: initial.expectedImpact,
-          service: initial.service,
-        }
-      : { ...empty, category: allowedCategories[0] ?? 'brand' },
-  )
+  const initialValues = toWrite(initial, allowedCategories)
+  const [values, setValues] = useState<FindingWrite>(initialValues)
   const [errors, setErrors] = useState<FieldErrors>({})
+
+  // This editor stays mounted while its modal is closed, so the initial state above is
+  // captured once. Re-sync whenever the modal opens or the target finding changes, otherwise
+  // Edit opens blank and saving would wipe the finding's text.
+  const syncKey = `${open ? 'open' : 'closed'}:${initial?.id ?? 'new'}`
+  useEffect(() => {
+    if (!open) return
+    setValues(toWrite(initial, allowedCategories))
+    setErrors({})
+    // Only the identity of the open editor matters here, not every render of its parents.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncKey])
   const [busy, setBusy] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
 
