@@ -142,10 +142,16 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     const width = CONTENT_W * 0.68
     const height = (image.h / image.w) * width
     const capped = Math.min(height, 92)
-    const drawW = (capped / height) * width
-    ensure(capped + 8)
-    doc.addImage(image.data, 'JPEG', MARGIN, y, drawW, capped)
-    y += capped + 2
+    // Use the room that is left instead of pushing a whole image to a fresh
+    // page, unless what is left is too small to read.
+    if (BOTTOM - y - 14 < 45) {
+      doc.addPage()
+      y = MARGIN
+    }
+    const drawH = Math.min(capped, BOTTOM - y - 14)
+    const drawW = (drawH / height) * width
+    doc.addImage(image.data, 'JPEG', MARGIN, y, drawW, drawH)
+    y += drawH + 2
     paragraph(`Screenshot of ${evidenceLabel(url)}`, 8, muted, 2)
   }
 
