@@ -41,6 +41,8 @@ interface PageResult {
   title: string
   description: string
   h1: string
+  /** The first words a visitor reads on the page, headline first. */
+  opening: string
   words: number
   images: number
   imagesWithoutAlt: number
@@ -163,6 +165,22 @@ function findLink(links: { href: string; text: string }[], words: string[]): str
   return null
 }
 
+/** What a visitor reads first: the headline, else the search description, else the text. */
+function openingOf(html: string, text: string): string {
+  const headline = firstMatch(html, [/<h1[^>]*>([\s\S]*?)<\/h1>/i])
+  const description = firstMatch(html, [
+    /<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i,
+    /<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']*)["']/i,
+  ])
+  const source = headline || description || text
+  const flat = source.replace(/\s+/g, ' ').trim()
+  return flat.length > 170 ? flat.slice(0, 167).trimEnd() + '...' : flat
+}
+
+function plural(count: number, word: string): string {
+  return count + ' ' + word + (count === 1 ? '' : 's')
+}
+
 function analysePage(html: string, url: string, kind: PageResult['kind'], status: number | null): PageResult {
   const text = textOf(html)
   const images = (html.match(/<img\b/gi) ?? []).length
@@ -178,6 +196,7 @@ function analysePage(html: string, url: string, kind: PageResult['kind'], status
       /<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']*)["']/i,
     ]),
     h1: firstMatch(html, [/<h1[^>]*>([\s\S]*?)<\/h1>/i]),
+    opening: openingOf(html, text),
     words: text ? text.split(/\s+/).length : 0,
     images,
     imagesWithoutAlt: Math.max(0, images - imagesWithAlt),
@@ -260,11 +279,17 @@ function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: bo
     closes: 'One contact page with a form and an inbox that answers.',
   })
 
+  const termsIsPolicy = terms ? /privacy|cookie|gdpr/i.test(terms.url) : false
+
   checks.push({
     id: 'terms',
     label: 'Terms, shipping or returns',
-    state: terms ? 'pass' : 'fail',
-    detail: terms ? `Found at ${terms.url}.` : 'No terms, shipping or returns page found.',
+    state: terms && !termsIsPolicy ? 'pass' : 'fail',
+    detail: terms
+      ? termsIsPolicy
+        ? `Only a privacy policy was found (${terms.url}); no terms, shipping or returns page.`
+        : `Found at ${terms.url}.`
+      : 'No terms, shipping or returns page found.',
     evidenceUrl: terms?.url ?? homeUrl,
     closes: 'Publish terms, lead times and shipping, so a buyer can quote you internally.',
   })
@@ -274,7 +299,7 @@ function buildChecks(pages: PageResult[], sitemapFound: boolean, robotsFound: bo
     label: 'A catalogue with products',
     state: shop ? (shop.status && shop.status < 400 && shop.words > 60 ? 'pass' : 'fail') : 'fail',
     detail: shop
-      ? `${shop.words} words on the catalogue page, ${shop.prices.length} prices visible.`
+      ? `${shop.words} words on the catalogue page, ${plural(shop.prices.length, 'price')} visible.`
       : 'No shop, products or catalogue page found.',
     evidenceUrl: shop?.url ?? homeUrl,
     closes: 'One page per product family with size, finish, MOQ and lead time.',
@@ -386,6 +411,31 @@ async function callGemini(
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** One plain sentence for what a visitor meets on this page. Never a verdict. */
+function pageWalk(page: PageResult): string {
+  const name =
+    page.kind === 'home'
+      ? 'The home page'
+      : page.kind === 'about'
+        ? 'The about page'
+        : page.kind === 'shop'
+          ? 'The catalogue page'
+          : page.kind === 'contact'
+            ? 'The contact page'
+            : page.kind === 'terms'
+              ? 'The policy page'
+              : 'A further page'
+  const said = page.opening ? `opens with "${page.opening}"` : 'has no readable words at the top'
+  const extras: string[] = []
+  if (page.kind === 'home' && page.prices.length > 0) {
+    extras.push(`shows ${plural(page.prices.length, 'price')}, the first ${page.prices[0]}`)
+  }
+  if (page.kind === 'shop') extras.push(`${plural(page.images, 'image')} over ${plural(page.words, 'word')}`)
+  if (page.kind === 'contact') extras.push(page.hasForm ? 'carries a form' : 'has no form to fill in')
+  if (extras.length === 0) return `${name} ${said}.`
+  return `${name} ${said}, and ${extras.join('; ')}.`
 }
 
 interface GeminiAnalysis {
@@ -549,11 +599,10 @@ Deno.serve(async (request: Request) => {
     actions = failed.map((check, index) => ({ order: index + 1, text: check.closes, sourceUrl: check.evidenceUrl }))
   }
   if (buyerView.length === 0) {
-    buyerView = checks.slice(0, 6).map((check) => ({
-      text: `${check.label}: ${check.detail}`,
-      sourceUrl: check.evidenceUrl,
-      quote: '',
-    }))
+    buyerView = pages
+      .filter((page) => page.kind !== 'sitemap' && page.status !== null && page.status < 400)
+      .slice(0, 6)
+      .map((page) => ({ text: pageWalk(page), sourceUrl: page.url, quote: '' }))
   }
   if (!business) {
     business = {
