@@ -131,7 +131,7 @@ function FindingCard({
             className="flex w-full items-start justify-between gap-3 rounded-btn text-left"
           >
             <span className="min-w-0 flex-1">
-              <span className="block text-[15px] font-semibold leading-snug text-ink sm:text-[17px]">{finding.title}</span>
+              <span className="block text-[17px] font-semibold leading-snug text-ink sm:text-[18px]">{finding.title}</span>
               <span className="mt-1 block max-w-[62ch] text-[13px] leading-relaxed text-muted">{finding.impact || finding.observed}</span>
             </span>
             <span className="flex shrink-0 items-center gap-2">
@@ -649,7 +649,7 @@ export function ReportIdentity({ name, report, revision, tools }: { name: string
     <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-accent print:text-ink"><span className="h-2 w-2 rounded-full bg-accent print:hidden" aria-hidden />GROMETRIX <span className="text-white/50 print:text-muted">/</span> Website audit</p>
     <div className="mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
       <div className="min-w-0">
-        <h1 className="break-words text-[26px] font-semibold leading-[1.1] tracking-tight text-white sm:text-[36px] print:text-ink">{name}</h1>
+        <h1 className="break-words text-[30px] font-semibold leading-[1.08] tracking-tight text-white sm:text-[36px] print:text-ink">{name}</h1>
         <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-white/80 sm:text-[13px] print:text-muted">
           <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1.5 break-all underline-offset-4 hover:underline">{evidenceLabel(url)} <ExternalLink size={12} className="shrink-0" aria-hidden /></a>
           <time dateTime={report.fetchedAt}>Read {readDate(report.fetchedAt)}</time>
@@ -681,7 +681,7 @@ function SectionOverview({ report, findings, nav }: {report: ScanReport; finding
     <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr] lg:items-start">
       <div className="space-y-4">
         <section aria-labelledby="what-it-does" className="rounded-card border border-line bg-white p-4 sm:p-6">
-          <h2 id="what-it-does" className="text-[20px] font-semibold tracking-tight sm:text-[24px]">What the company does</h2>
+          <h2 id="what-it-does" className="text-[22px] font-semibold leading-tight tracking-tight sm:text-[26px]">What the company does</h2>
           <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink">
             {isUnknown(report.business.whatItIs) ? 'The recorded pages do not establish what this business offers.' : report.business.whatItIs}
           </p>
@@ -893,8 +893,9 @@ export function ReportBody({
         </div>
       ) : null}
 
-      {nav && section === 'overview' ? <div className="mt-4 print:hidden"><SectionOverview report={report} findings={findings} nav={nav} /></div> : null}
-      <div className={nav ? 'hidden print:block' : ''}>
+      {/* The same first screen on paper as on the glass: one overview, not two. */}
+      {nav && section === 'overview' ? <div className="mt-4"><SectionOverview report={report} findings={findings} nav={nav} /></div> : null}
+      <div className={nav ? 'hidden' : ''}>
       {/* Executive summary: the situation in half a minute. */}
       <Card>
         <CardHeader
@@ -982,6 +983,7 @@ export function ReportBody({
       <Card>
         <CardHeader
           title="Findings"
+          titleClassName="text-[23px] font-semibold leading-tight tracking-tight sm:text-[27px]"
           description="Every finding the scan recorded, the most costly first. Open one to read its evidence."
           action={
             <span className="text-micro text-muted">
@@ -1074,7 +1076,7 @@ export function ReportBody({
       <div className={panel('actions')}>
       <Card>
         <CardHeader
-          title="What to do, in this order"
+          title="What to do, in this order" titleClassName="text-[23px] font-semibold leading-tight tracking-tight sm:text-[27px]"
           description="Every recommendation the scan recorded, grouped by how much it costs to leave undone. No dates are set, because the scan records none."
           action={
             <span className="text-micro text-muted">
@@ -1159,7 +1161,7 @@ export function ReportBody({
         <div className={panel('findings')}>
         <Card>
           <CardHeader
-            title="What this reading does not cover"
+            title="What this reading does not cover" titleClassName="text-[23px] font-semibold leading-tight tracking-tight sm:text-[27px]"
             description="Limits of this scan, not faults in the business. Kept separate so they are not read as findings."
           />
           <CardBody>
@@ -1179,7 +1181,7 @@ export function ReportBody({
       <div className={panel('competitors')}>
         <Card>
           <CardHeader
-            title="Competitors"
+            title="Competitors" titleClassName="text-[23px] font-semibold leading-tight tracking-tight sm:text-[27px]"
             description="The same checks, run on businesses selling the same thing in the same country."
           />
           <CardBody>
@@ -1203,7 +1205,7 @@ export function ReportBody({
       <div className={panel('method')}>
       <Card>
         <CardHeader
-          title="How this was read"
+          title="How this was read" titleClassName="text-[23px] font-semibold leading-tight tracking-tight sm:text-[27px]"
           description="Every check, including the ones that passed, so the report can be argued with. A check is Yes, No, or Not measured, and each row names the page it was judged on."
         />
         <CardBody>
@@ -1219,15 +1221,11 @@ export function ReportBody({
                     <p className="text-meta font-medium text-ink">{check.label}</p>
                     {unread ? <MatrixBadge state="unknown" /> : <MatrixBadge state={check.state} />}
                     <span className="text-micro text-muted">
-                      {unread
-                        ? 'Not verified: the page did not come back'
-                        : check.state === 'unknown'
-                          ? 'Not measured'
-                          : `Verified on ${evidenceLabel(page?.url ?? check.evidenceUrl ?? '')}`}
+                      {unread ? evidenceLabel(page!.url) : check.state === 'unknown' ? '' : evidenceLabel(page?.url ?? check.evidenceUrl ?? '')}
                     </span>
                   </div>
                   <p className="mt-1 max-w-[62rem] text-micro text-muted">
-                    {unread ? `Not measured: ${evidenceLabel(page!.url)} was ${readOutcome(page!).line}.` : check.detail}
+                    {unread ? `Nothing on this page was checked: it was ${readOutcome(page!).line}.` : check.detail}
                   </p>
                   {check.evidenceUrl ? (
                     <a
