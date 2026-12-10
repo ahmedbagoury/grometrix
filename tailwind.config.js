@@ -6,7 +6,7 @@ export default {
       colors: {
         canvas: '#F5F6F3',
         ink: '#111318',
-        muted: '#777F89',
+        muted: '#666E79',
         line: '#E4E7E2',
         surface: '#FFFFFF',
         dark: '#20242B',
