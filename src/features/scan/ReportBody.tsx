@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { Badge } from '@/components/ui/Badge'
@@ -7,6 +8,8 @@ import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import {
   INCOMPLETE_LINE,
   evidenceLabel,
+  isUnknown,
+  type ScanPage,
   pageFor,
   readingIncomplete,
   scanCounts,
@@ -14,9 +17,9 @@ import {
   type ScanReport,
 } from '@/domain/scan'
 import {
-  checkStatus,
   readActions,
-  splitLimits,
+  everyFinding,
+  relatedFindings,
   summarise,
   uniqueScreenshots,
   type Finding,
@@ -97,15 +100,19 @@ function FindingCard({
   index,
   report,
   repeatOf,
+  related = [],
 }: {
   finding: Finding
   index: number
   report: ScanReport
   repeatOf: number | null
+  related?: Finding[]
 }) {
   const hasImage = Boolean(finding.sourceUrl) && repeatOf === null && Boolean(pageFor(report, finding.sourceUrl)?.screenshotUrl)
+  const behind = finding.sourceUrl ? pageFor(report, finding.sourceUrl) : undefined
+  const behindUnread = behind ? !readOutcome(behind).read : false
   return (
-    <article className="border-b border-line py-6 first:pt-0 last:border-0 last:pb-0">
+    <article id={`finding-${finding.id}`} tabIndex={-1} className="scroll-mt-32 border-b border-line py-6 first:pt-0 last:border-0 last:pb-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h4 className="max-w-[46rem] text-card text-ink">
           <span className="mr-2 text-muted">{index}.</span>
@@ -161,6 +168,35 @@ function FindingCard({
               <div className="flex items-center gap-2 pt-1">
                 <span className="text-micro text-muted">Expertise needed</span>
                 <Badge tone="accent">{finding.service}</Badge>
+              </div>
+            ) : null}
+            {behindUnread && behind ? (
+              <div>
+                <dt className="text-micro font-medium uppercase tracking-wide text-muted">About this page</dt>
+                <dd className="mt-1 text-meta text-muted">
+                  {evidenceLabel(behind.url)} was {readOutcome(behind).line}. Read this finding as what the scan could see, not as a verdict on the page.
+                </dd>
+              </div>
+            ) : null}
+            {related.length > 0 ? (
+              <div>
+                <dt className="text-micro font-medium uppercase tracking-wide text-muted">Related evidence</dt>
+                <dd className="mt-1 text-meta text-muted">
+                  Kept as a separate finding. The same thing was read on{' '}
+                  {related.map((sibling, i) => (
+                    <span key={sibling.id}>
+                      {i > 0 ? ', ' : ''}
+                      {sibling.sourceUrl ? (
+                        <a className="underline decoration-line underline-offset-2 hover:text-ink" href={sibling.sourceUrl} target="_blank" rel="noreferrer">
+                          {evidenceLabel(sibling.sourceUrl)}
+                        </a>
+                      ) : (
+                        'no named page'
+                      )}
+                    </span>
+                  ))}
+                  .
+                </dd>
               </div>
             ) : null}
             {!hasImage && repeatOf !== null ? (
@@ -348,7 +384,7 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
  * report always contains all of them, so a PDF never depends on which tab
  * happened to be open when it was printed.
  */
-export type ReportSection = 'overview' | 'findings' | 'competitors' | 'actions' | 'method'
+export type ReportSection = 'overview' | 'findings' | 'competitors' | 'actions' | 'method' | 'evidence'
 
 export const REPORT_SECTIONS: { key: ReportSection; label: string }[] = [
   { key: 'overview', label: 'Overview' },
@@ -356,7 +392,184 @@ export const REPORT_SECTIONS: { key: ReportSection; label: string }[] = [
   { key: 'competitors', label: 'Competitors' },
   { key: 'actions', label: 'Actions' },
   { key: 'method', label: 'Method' },
+  { key: 'evidence', label: 'Evidence & Sources' },
 ]
+
+type SectionFilters = { priority?: string; finding?: string; read?: string }
+export function useReportSection() {
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('section')
+  const section = REPORT_SECTIONS.find(entry => entry.key === asked)?.key ?? 'overview'
+  const filters = { priority: params.get('priority') ?? '', finding: params.get('finding') ?? '', read: params.get('read') ?? '' }
+  const open = (next: ReportSection, selected: SectionFilters = {}) => {
+    setParams(next === 'overview' ? {} : { section: next, ...selected })
+    requestAnimationFrame(() => {
+      const focus = selected.finding ? document.getElementById('finding-' + selected.finding) : null
+      const fallback = document.getElementById('report-section-start')
+      const target = focus && focus.getClientRects().length ? focus : fallback
+      target?.scrollIntoView({ block: 'start' })
+      target?.focus({ preventScroll: true })
+    })
+  }
+  return { section, filters, open }
+}
+
+type ReportNav = ReturnType<typeof useReportSection>
+export function ReportNavigation({ nav, extra }: { nav: ReportNav; extra?: ReactNode }) {
+  return (
+    <nav aria-label="Report sections" className="sticky top-0 z-20 mb-6 rounded-card border border-line bg-white p-1.5 print:hidden sm:p-2">
+      <div className="flex flex-wrap gap-1">
+        {REPORT_SECTIONS.map(entry => (
+          <button type="button" key={entry.key} aria-current={nav.section === entry.key ? 'page' : undefined}
+            onClick={() => nav.open(entry.key)}
+            className={cn('min-h-10 rounded-btn px-2.5 py-2 text-[12px] font-medium transition-colors duration-150 sm:px-3.5 sm:text-[13px]',
+              nav.section === entry.key ? 'bg-ink text-white' : 'text-muted hover:bg-canvas hover:text-ink')}>
+            {entry.label}
+          </button>
+        ))}
+        {extra ? <div className="ml-auto flex items-center">{extra}</div> : null}
+      </div>
+    </nav>
+  )
+}
+
+export function ReportPager({ nav }: {nav: ReportNav}) {
+  const i = REPORT_SECTIONS.findIndex(entry => entry.key === nav.section)
+  const previous = REPORT_SECTIONS[i - 1], next = REPORT_SECTIONS[i + 1]
+  return (<nav aria-label="Adjacent report sections" className="mt-8 flex flex-wrap justify-between gap-3 border-t border-line pt-4 print:hidden">
+    {previous ? <Button variant="ghost" size="sm" onClick={() => nav.open(previous.key)}>← {previous.label}</Button> : <span />}
+    {next ? <Button variant="secondary" size="sm" onClick={() => nav.open(next.key)}>{next.label} →</Button> : null}
+  </nav>)
+}
+
+export function ReportIdentity({ name, report, revision, tools }: { name: string; report: ScanReport; revision?: number | null; tools?: ReactNode }) {
+  const url = report.finalUrl || report.url
+  return (<header className="mb-4 rounded-card bg-ink p-4 sm:mb-5 sm:p-7 print:rounded-none print:bg-white print:p-0">
+    <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-accent print:text-ink"><span className="h-2 w-2 rounded-full bg-accent print:hidden" aria-hidden />GROMETRIX <span className="text-white/50 print:text-muted">/</span> Website audit</p>
+    <div className="mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0">
+        <h1 className="break-words text-[26px] font-semibold leading-[1.1] tracking-tight text-white sm:text-[36px] print:text-ink">{name}</h1>
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-white/80 sm:text-[13px] print:text-muted">
+          <a href={url} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-1.5 break-all underline-offset-4 hover:underline">{evidenceLabel(url)} <ExternalLink size={12} className="shrink-0" aria-hidden /></a>
+          <time dateTime={report.fetchedAt}>Read {readDate(report.fetchedAt)}</time>
+          {typeof revision === 'number' ? <span>Version {revision}</span> : null}
+        </p>
+      </div>
+      {tools ? <div className="shrink-0 print:hidden">{tools}</div> : null}
+    </div>
+  </header>)
+}
+
+function SectionOverview({ report, findings, nav }: {report: ScanReport; findings: Finding[]; nav: ReportNav}) {
+  const distinctPages = new Set(report.pages.filter(page => page.words > 0 && !page.error).map(page => page.url.replace(/\/$/, ''))).size
+  const peers = new Set((report.competitors ?? []).filter(peer => peer.reached && peer.checks.length > 0).map(peer => peer.finalUrl.replace(/\/$/, ''))).size
+  const critical = findings.filter(finding => finding.priority === 'critical').length
+  const high = findings.filter(finding => finding.priority === 'high').length
+  const unclassified = findings.filter(finding => finding.priority === 'none').length
+  const moves = [...readActions(report)].sort((a, b) => a.order - b.order)
+  const first = moves[0]
+  const order = ['critical', 'high', 'medium', 'low', 'none']
+  const ranked = [...findings].sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority))
+  const worst = ranked[0]
+  const rest = ranked.slice(1, 4)
+  const audience = report.business.audience
+  const statedAudience = !isUnknown(audience) && !/does not say/i.test(audience)
+  const market = (report as ScanReport & { discovery?: { market?: string } }).discovery?.market
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr] lg:items-start">
+      <div className="space-y-4">
+        <section aria-labelledby="what-it-does" className="rounded-card border border-line bg-white p-4 sm:p-6">
+          <h2 id="what-it-does" className="text-[20px] font-semibold tracking-tight sm:text-[24px]">What the company does</h2>
+          <p className="mt-2 max-w-[62ch] text-[15px] leading-relaxed text-ink">
+            {isUnknown(report.business.whatItIs) ? 'The recorded pages do not establish what this business offers.' : report.business.whatItIs}
+          </p>
+          <p className="mt-3 max-w-[62ch] text-[13px] leading-relaxed text-muted">
+            The audit recorded <span className="font-medium text-ink">{findings.length} {findings.length === 1 ? 'finding' : 'findings'}</span> on{' '}
+            {distinctPages} {distinctPages === 1 ? 'page' : 'pages'} read and {peers} {peers === 1 ? 'competitor' : 'competitors'} read
+            {critical > 0 ? `, ${critical} marked critical` : ''}
+            {high > 0 ? `, ${high} marked high priority` : ''}.
+          </p>
+          {unclassified > 0 ? (
+            <p className="mt-1 text-[12px] text-muted">
+              {unclassified} {unclassified === 1 ? 'finding has' : 'findings have'} no saved priority, so {unclassified === 1 ? 'it is' : 'they are'} left out of the priority wording above.
+            </p>
+          ) : null}
+        </section>
+
+        {worst ? (
+          <section aria-labelledby="top-problem" className="rounded-card border border-line bg-white p-4 sm:p-6">
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-muted">The problem that costs the most</p>
+            <h2 id="top-problem" className="mt-1 max-w-[52ch] text-[18px] font-semibold leading-snug tracking-tight sm:text-[21px]">{worst.title}</h2>
+            <p className="mt-2 max-w-[62ch] text-[14px] leading-relaxed text-muted">{worst.impact || worst.observed}</p>
+            {worst.sourceUrl ? <p className="mt-2 text-[12px] text-muted">Read on {evidenceLabel(worst.sourceUrl)}</p> : null}
+            <button type="button" onClick={() => nav.open('findings', { finding: worst.id })} className="mt-3 rounded-btn text-[13px] font-semibold text-ink underline underline-offset-4">
+              See all {findings.length} findings →
+            </button>
+          </section>
+        ) : null}
+
+        <section aria-labelledby="who-it-serves" className="rounded-card border border-line bg-white p-4 sm:p-6">
+          <h2 id="who-it-serves" className="text-[15px] font-semibold tracking-tight">Who it serves</h2>
+          <p className="mt-1 max-w-[62ch] text-[14px] leading-relaxed text-muted">{statedAudience ? audience : 'The report has no stated audience.'}</p>
+          {market && !market.startsWith('the country') ? <p className="mt-2 text-[13px] text-muted">Comparison market: {market}</p> : null}
+        </section>
+      </div>
+
+      <div className="space-y-4 lg:sticky lg:top-24">
+        <section aria-labelledby="first-move" className="rounded-card border border-line bg-accent-soft p-4 sm:p-6">
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-accent-ink">Recommended first move</p>
+          <h2 id="first-move" className="mt-2 text-[19px] font-semibold leading-tight tracking-tight sm:text-[22px]">{first ? first.text : 'No first action was recorded'}</h2>
+          {first?.sourceUrl ? <a href={first.sourceUrl} target="_blank" rel="noreferrer" className="mt-3 block break-all text-[13px] text-accent-ink underline underline-offset-2">{evidenceLabel(first.sourceUrl)}</a> : null}
+          {first ? <button type="button" className="mt-3 rounded-btn text-[13px] font-semibold text-ink underline underline-offset-4" onClick={() => nav.open('actions')}>See all recommendations →</button> : null}
+        </section>
+
+        {rest.length > 0 ? (
+          <section aria-labelledby="also-recorded" className="rounded-card border border-line bg-white p-4 sm:p-5">
+            <h2 id="also-recorded" className="text-[15px] font-semibold tracking-tight">Also recorded</h2>
+            <ul className="mt-2 divide-y divide-line">
+              {rest.map((finding) => (
+                <li key={finding.id} className="py-2 first:pt-0 last:pb-0">
+                  <button type="button" onClick={() => nav.open('findings', { finding: finding.id })} className="rounded-btn text-left text-[14px] font-medium leading-snug text-ink hover:underline">
+                    {finding.title}
+                  </button>
+                  {finding.sourceUrl ? <p className="mt-0.5 text-[12px] text-muted">{evidenceLabel(finding.sourceUrl)}</p> : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+/** Why a page carries no reading, in the report's own words. */
+function readOutcome(page: ScanPage): { read: boolean; line: string } {
+  const read = page.words > 0 && !page.error
+  if (read) return { read, line: `read, ${page.words} words` }
+  if (page.status === 429) return { read, line: 'not read: the site answered 429 (too many requests) during the scan' }
+  if (page.status && page.status >= 500) return { read, line: `not read: the site answered ${page.status} during the scan` }
+  if (page.status && page.status >= 400) return { read, line: `not read: the site answered ${page.status}` }
+  return { read, line: page.error ? `not read: ${page.error}` : 'not read: no response' }
+}
+
+function notReadPages(report: ScanReport): ScanPage[] {
+  const seen = new Set<string>()
+  return report.pages.filter((page) => {
+    const key = page.url.replace(/\/$/, '')
+    if (seen.has(key)) return false
+    seen.add(key)
+    return !readOutcome(page).read
+  })
+}
+
+function EvidenceSources({ report, onlyRead }: {report: ScanReport; onlyRead: boolean}) {
+  const pages = onlyRead ? report.pages.filter(page => page.words > 0 && !page.error) : report.pages
+  const verified = [...new Map(pages.map(page => [page.url.replace(/\/$/,''),page])).values()]
+  return <Card><CardHeader title="Evidence & Sources" description={onlyRead ? 'Pages that returned a successful read.' : 'Pages the scan tried to read and the evidence it captured.'} />
+    <CardBody>{!verified.length ? <p className="text-body text-muted">No pages were recorded for this view.</p> : <ul className="divide-y divide-line">{verified.map(page => <li key={page.url} className="flex flex-wrap items-start justify-between gap-2 py-3 first:pt-0 last:pb-0"><div className="min-w-0"><a className="break-all text-[14px] font-semibold underline-offset-2 hover:underline" href={page.url} target="_blank" rel="noreferrer">{page.title || evidenceLabel(page.url)}</a><p className="break-all text-[12px] text-muted">{evidenceLabel(page.url)} · {readOutcome(page).line}</p>{page.error ? <p className="text-[12px] text-muted">{page.error}</p> : null}</div>{page.screenshotUrl ? <a className="text-[13px] font-medium underline" href={page.screenshotUrl} target="_blank" rel="noreferrer">Open saved screenshot</a> : <span className="text-[12px] text-muted">No saved screenshot</span>}</li>)}</ul>}</CardBody>
+  </Card>
+}
 
 /**
  * The report body, shared by the consultant's view and the client's link, so
@@ -368,20 +581,33 @@ export function ReportBody({
   onRetry,
   retrying,
   section,
+  nav,
 }: {
   report: ScanReport
   onRetry?: () => void
   retrying?: boolean
   /** When set, only that section is shown on screen. Printing ignores it. */
   section?: ReportSection
+  nav?: ReportNav
 }) {
   const summary = summarise(report)
   const actions = readActions(report)
   // One defect reads once: findings that describe the same thing arrive merged,
   // with the other page kept as further evidence.
-  const { findings, limits } = splitLimits(report)
+  // A finding whose page never came back is evidence of nothing: it is dropped
+  // here and the page itself is named under "Pages not read in this scan".
+  const every = everyFinding(report)
+  const findings = every.findings.filter((finding) => {
+    const page = finding.sourceUrl ? pageFor(report, finding.sourceUrl) : undefined
+    return !page || readOutcome(page).read
+  })
+  const limits = every.limits
+  const related = relatedFindings(findings)
   const shots = uniqueScreenshots(findings)
+  const priority = nav?.filters.priority
+  const filterFindings = section === 'findings' && (priority === 'critical' || priority === 'high')
   const groups = groupFindings(findings)
+  const shown = filterFindings ? findings.filter(finding => finding.priority === priority) : findings
   const counts = scanCounts(report)
   const audienceSaid = Boolean(report.business.audience) && !/does not say/i.test(report.business.audience)
   const pagesRead = report.pages.length
@@ -424,6 +650,8 @@ export function ReportBody({
         </div>
       ) : null}
 
+      {nav && section === 'overview' ? <div className="mt-4 print:hidden"><SectionOverview report={report} findings={findings} nav={nav} /></div> : null}
+      <div className={nav ? 'hidden print:block' : ''}>
       {/* Executive summary: the situation in half a minute. */}
       <Card>
         <CardHeader
@@ -505,6 +733,7 @@ export function ReportBody({
         </CardBody>
       </Card>
       </div>
+      </div>
 
       <div className={panel('findings')}>
       <Card>
@@ -518,19 +747,22 @@ export function ReportBody({
           }
         />
         <CardBody>
+          {filterFindings ? <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden"><p className="text-[14px] text-muted">{shown.length} {priority === 'high' ? 'high-priority' : 'critical'} findings</p><Button variant="ghost" size="sm" onClick={() => nav?.open('findings')}>Show all findings</Button></div> : null}
           {findings.length === 0 ? (
             <p className="text-body text-muted">No finding was recorded. That is not the same as a clean site.</p>
           ) : (
             <div className="space-y-8">
+              {filterFindings && !shown.length ? <p className="text-body text-muted print:hidden">No finding has that saved priority.</p> : null}
               {groups.map((group) => (
-                <section key={group.title}>
+                <section key={group.title} className={filterFindings && !group.items.some(item => item.finding.priority === priority) ? 'hidden print:block' : ''}>
                   <div className="mb-3 flex items-center gap-3">
                     <h3 className="text-section text-ink">{group.title}</h3>
                     <span className="h-px flex-1 bg-line" aria-hidden />
                     <span className="text-micro text-muted">{group.items.length}</span>
                   </div>
                   {group.items.map(({ finding, number }) => (
-                    <FindingCard
+                    <div key={finding.id} className={filterFindings && finding.priority !== priority ? 'hidden print:block' : ''}><FindingCard
+                      related={related.get(finding.id) ?? []}
                       key={finding.id}
                       finding={finding}
                       index={number}
@@ -538,7 +770,7 @@ export function ReportBody({
                       repeatOf={shots.get(finding.sourceUrl ?? '') !== undefined && shots.get(finding.sourceUrl ?? '') !== number
                         ? (shots.get(finding.sourceUrl ?? '') as number)
                         : null}
-                    />
+                    /></div>
                   ))}
                 </section>
               ))}
@@ -614,6 +846,7 @@ export function ReportBody({
         </Card>
       </div>
 
+      {nav && section === 'evidence' ? <div className="print:hidden"><EvidenceSources report={report} onlyRead={nav.filters.read === 'success'} />{nav.filters.read === 'success' ? <div className="mt-3"><Button variant="ghost" size="sm" onClick={() => nav.open('evidence')}>Show every attempted page</Button></div> : null}</div> : null}
       <div className={panel('method')}>
       <Card>
         <CardHeader
@@ -622,16 +855,36 @@ export function ReportBody({
         />
         <CardBody>
           <ul className="divide-y divide-line">
-            {report.checks.map((check) => (
-              <li key={check.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                <div className="min-w-0">
+            {report.checks.map((check) => {
+              // A check whose page never came back judged nothing, so it says so
+              // instead of reporting the empty page as a fault.
+              const page = check.evidenceUrl ? pageFor(report, check.evidenceUrl) : undefined
+              const unread = page && !readOutcome(page).read
+              return (
+                <li key={check.id} className="py-3 first:pt-0 last:pb-0">
                   <p className="text-meta font-medium text-ink">{check.label}</p>
-                  <p className="text-micro text-muted">{check.detail}</p>
-                </div>
-                <StatusPill status={checkStatus[check.state]} />
-              </li>
-            ))}
+                  <p className="text-micro text-muted">
+                    {unread ? `Not measured: ${evidenceLabel(page!.url)} was ${readOutcome(page!).line}.` : check.detail}
+                  </p>
+                </li>
+              )
+            })}
           </ul>
+          {notReadPages(report).length > 0 ? (
+            <div className="mt-4 rounded-card border border-line bg-canvas px-4 py-3 print:break-inside-avoid">
+              <p className="text-meta font-medium text-ink">Pages not read in this scan</p>
+              <ul className="mt-1 space-y-1">
+                {notReadPages(report).map((page) => (
+                  <li key={page.url} className="text-micro text-muted">
+                    <a href={page.url} target="_blank" rel="noreferrer" className="hover:text-ink">{evidenceLabel(page.url)}</a> · {readOutcome(page).line}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-micro text-muted">
+                These pages were not checked, so they are neither healthy nor evidence of a problem. What the report says about them is missing, not passed.
+              </p>
+            </div>
+          ) : null}
           <div className="mt-4 border-t border-line pt-3">
             <p className="text-meta font-medium text-ink">Pages read</p>
             <ul className="mt-1 space-y-1">
@@ -641,7 +894,7 @@ export function ReportBody({
                     {evidenceLabel(page.url)} <ExternalLink size={11} aria-hidden />
                   </a>
                   {' · '}
-                  {page.status ?? 'no response'} · {page.words} words
+                  {readOutcome(page).line}
                   {page.prices.length > 0 ? ` · ${page.prices.length} prices` : ''}
                   {page.screenshotUrl ? '' : ' · screenshot did not render'}
                 </li>
