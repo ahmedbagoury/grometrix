@@ -3,6 +3,10 @@ name: deploy-pages
 # Deploy only after sync-source finishes, so a deploy can never build a tree
 # from before the source sync commit landed. workflow_dispatch stays available
 # for a manual rebuild of the current main.
+#
+# The checkout is the branch tip, not the commit that triggered the run: for a
+# workflow_run the triggering commit is the archive upload, which is the tree
+# before sync-source unpacks it. Building that would publish the old source.
 on:
   workflow_run:
     workflows: ["sync-source"]
@@ -26,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: main
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
