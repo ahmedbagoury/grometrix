@@ -9,6 +9,7 @@ import {
   INCOMPLETE_LINE,
   evidenceLabel,
   isUnknown,
+  type ScanCheck,
   type ScanPage,
   pageFor,
   readingIncomplete,
@@ -296,6 +297,21 @@ function pagesTouched(competitor: ScanCompetitor): number {
 
 function CompetitorTable({ report, competitors }: { report: ScanReport; competitors: ScanCompetitor[] }) {
   const clientById = new Map(report.checks.map((check) => [check.id, check]))
+  // A check can only be a Yes or a No when the page behind it was read. Where
+  // the scan never got the page, this site's own column says that instead of
+  // repeating a verdict the scan could not have formed.
+  const pageByUrl = new Map(report.pages.map((page) => [page.url.replace(/\/$/, ''), page]))
+  const unreadPageFor = (check: ScanCheck): ScanPage | undefined => {
+    if (!check.evidenceUrl) return undefined
+    const page = pageByUrl.get(check.evidenceUrl.replace(/\/$/, ''))
+    return page && !readOutcome(page).read ? page : undefined
+  }
+  const clientState = (check: ScanCheck): 'pass' | 'fail' | 'unknown' =>
+    unreadPageFor(check) ? 'unknown' : check.state
+  const clientDetail = (check: ScanCheck): string => {
+    const page = unreadPageFor(check)
+    return page ? unreadCheckLine(page) : check.detail
+  }
   const ids: string[] = []
   const labels = new Map<string, string>()
   for (const check of report.checks) {
@@ -332,10 +348,11 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
       const found = competitor.checks.find((check) => check.id === id)
       return !found || found.state === 'unknown'
     })
-    if (client?.state === 'fail' && passing.length > 0) {
+    const clientNow = client ? clientState(client) : null
+    if (clientNow === 'fail' && passing.length > 0) {
       theyDoThis.push({ label, doers: passing.map((competitor) => evidenceLabel(competitor.finalUrl)) })
     }
-    if (client?.state === 'pass' && reached.length > 0 && failing.length === reached.length) {
+    if (clientNow === 'pass' && reached.length > 0 && failing.length === reached.length) {
       onlyHere.push({ label, total: reached.length })
     }
     if (missing.length > 0) unmeasured.push({ label, who: missing.map((competitor) => evidenceLabel(competitor.finalUrl)) })
@@ -404,8 +421,8 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
                   <td className="py-3 pr-3 [overflow-wrap:anywhere]">
                     {client ? (
                       <>
-                        <MatrixBadge state={client.state} />
-                        <span className="mt-1 block text-micro text-muted">{client.detail}</span>
+                        <MatrixBadge state={clientState(client)} />
+                        <span className="mt-1 block text-micro text-muted">{clientDetail(client)}</span>
                         {client.evidenceUrl ? (
                           <a
                             href={client.evidenceUrl}
@@ -466,8 +483,8 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
             {
               key: 'this',
               short: 'This site',
-              state: client ? client.state : ('unknown' as const),
-              detail: client ? client.detail : 'This site has no equivalent to check.',
+              state: client ? clientState(client) : ('unknown' as const),
+              detail: client ? clientDetail(client) : 'This site has no equivalent to check.',
               url: client?.evidenceUrl ?? null,
             },
             ...competitors.map((competitor) => {
@@ -752,6 +769,12 @@ function readOutcome(page: ScanPage): { read: boolean; line: string } {
   if (page.status && page.status >= 500) return { read, line: `not read: the site answered ${page.status} during the scan` }
   if (page.status && page.status >= 400) return { read, line: `not read: the site answered ${page.status}` }
   return { read, line: page.error ? `not read: ${page.error}` : 'not read: no response' }
+}
+
+/** One line for a check whose page the scan never read. */
+function unreadCheckLine(page: ScanPage): string {
+  const line = readOutcome(page).line
+  return `Nothing on this page was checked. ${line.charAt(0).toUpperCase()}${line.slice(1)}.`
 }
 
 function notReadPages(report: ScanReport): ScanPage[] {
@@ -1208,7 +1231,7 @@ export function ReportBody({
                     </span>
                   </div>
                   <p className="mt-1 max-w-[62rem] text-micro text-muted">
-                    {unread ? `Nothing on this page was checked: it was ${readOutcome(page!).line}.` : check.detail}
+                    {unread ? unreadCheckLine(page!) : check.detail}
                   </p>
                   {check.evidenceUrl ? (
                     <a
@@ -1270,4 +1293,4 @@ export function ReportBody({
       </div>
     </div>
   )
-}
+                }
