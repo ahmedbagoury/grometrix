@@ -121,6 +121,8 @@ export interface SiteScan {
 
 /** What a client sees behind a share link: the report and nothing else. */
 export interface SharedScan {
+  /** The stored revision the share function returned, when the database has one. */
+  revision?: number | null
   /** Not sent to the public page: a client link carries no scan id. */
   id?: string
   url: string
