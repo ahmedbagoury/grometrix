@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
 import { cn } from '@/lib/cn'
@@ -23,6 +23,7 @@ import {
   summarise,
   uniqueScreenshots,
   type Finding,
+  type PriorityKey,
   type StatusKey,
 } from './reportModel'
 
@@ -101,128 +102,138 @@ function FindingCard({
   report,
   repeatOf,
   related = [],
+  open,
+  onToggle,
 }: {
   finding: Finding
   index: number
   report: ScanReport
   repeatOf: number | null
   related?: Finding[]
+  open: boolean
+  onToggle: () => void
 }) {
   const hasImage = Boolean(finding.sourceUrl) && repeatOf === null && Boolean(pageFor(report, finding.sourceUrl)?.screenshotUrl)
   const behind = finding.sourceUrl ? pageFor(report, finding.sourceUrl) : undefined
   const behindUnread = behind ? !readOutcome(behind).read : false
+  const detailId = `finding-detail-${finding.id}`
   return (
-    <article id={`finding-${finding.id}`} tabIndex={-1} className="scroll-mt-32 border-b border-line py-6 first:pt-0 last:border-0 last:pb-0">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <h4 className="max-w-[46rem] text-card text-ink">
-          <span className="mr-2 text-muted">{index}.</span>
-          {finding.title}
-        </h4>
-        <div className="flex shrink-0 items-center gap-2">
-          <StatusPill status={finding.status} />
-          {finding.priority !== 'none' ? (
-            <Badge tone={finding.priority === 'critical' ? 'critical' : 'neutral'}>Priority: {finding.priority}</Badge>
-          ) : null}
-        </div>
-      </div>
-
-      <div className={hasImage ? 'mt-3 grid gap-6 lg:grid-cols-5' : 'mt-3'}>
-        <div className={hasImage ? 'lg:col-span-3' : ''}>
-          <dl className="space-y-3">
-            <div>
-              <dt className="text-micro font-medium uppercase tracking-wide text-muted">What we observed</dt>
-              <dd className="mt-1 text-body text-ink">{finding.observed}</dd>
-            </div>
-            {finding.impact ? (
-              <div>
-                <dt className="text-micro font-medium uppercase tracking-wide text-muted">Why it matters</dt>
-                <dd className="mt-1 text-body text-ink">{finding.impact}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt className="text-micro font-medium uppercase tracking-wide text-muted">Evidence</dt>
-              <dd>
-                <Evidence url={finding.sourceUrl} quote={finding.quote} />
-                {finding.alsoSeenAt && finding.alsoSeenAt.length > 0 ? (
-                  <p className="mt-1 text-micro text-muted">
-                    Also seen on{' '}
-                    {finding.alsoSeenAt.map((url, i) => (
-                      <span key={url}>
-                        {i > 0 ? ', ' : ''}
-                        <a className="underline decoration-line underline-offset-2 hover:text-ink" href={url} target="_blank" rel="noreferrer">
-                          {url.replace(/^https?:\/\//, '')}
-                        </a>
-                      </span>
-                    ))}
-                  </p>
-                ) : null}
-              </dd>
-            </div>
-            {finding.closes ? (
-              <div>
-                <dt className="text-micro font-medium uppercase tracking-wide text-muted">What closes it</dt>
-                <dd className="mt-1 text-body text-ink">{finding.closes}</dd>
-              </div>
-            ) : null}
-            {finding.service ? (
-              <div className="flex items-center gap-2 pt-1">
-                <span className="text-micro text-muted">Expertise needed</span>
-                <Badge tone="accent">{finding.service}</Badge>
-              </div>
-            ) : null}
-            {behindUnread && behind ? (
-              <div>
-                <dt className="text-micro font-medium uppercase tracking-wide text-muted">About this page</dt>
-                <dd className="mt-1 text-meta text-muted">
-                  {evidenceLabel(behind.url)} was {readOutcome(behind).line}. Read this finding as what the scan could see, not as a verdict on the page.
-                </dd>
-              </div>
-            ) : null}
-            {related.length > 0 ? (
-              <div>
-                <dt className="text-micro font-medium uppercase tracking-wide text-muted">Related evidence</dt>
-                <dd className="mt-1 text-meta text-muted">
-                  Kept as a separate finding. The same thing was read on{' '}
-                  {related.map((sibling, i) => (
-                    <span key={sibling.id}>
-                      {i > 0 ? ', ' : ''}
-                      {sibling.sourceUrl ? (
-                        <a className="underline decoration-line underline-offset-2 hover:text-ink" href={sibling.sourceUrl} target="_blank" rel="noreferrer">
-                          {evidenceLabel(sibling.sourceUrl)}
-                        </a>
-                      ) : (
-                        'no named page'
-                      )}
-                    </span>
-                  ))}
-                  .
-                </dd>
-              </div>
-            ) : null}
-            {!hasImage && repeatOf !== null ? (
-              <p className="text-micro text-muted">The page behind this finding is shown at finding {repeatOf}.</p>
-            ) : null}
-          </dl>
-        </div>
-        {hasImage ? (
-          <div className="lg:col-span-2">
-            <Shot report={report} url={finding.sourceUrl} />
+    <article id={`finding-${finding.id}`} tabIndex={-1} className="scroll-mt-32 border-b border-line py-4 first:pt-0 last:border-0 last:pb-0">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 w-6 shrink-0 text-[13px] font-semibold tabular text-muted">{index}.</span>
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-controls={detailId}
+            className="flex w-full items-start justify-between gap-3 rounded-btn text-left"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold leading-snug text-ink sm:text-[17px]">{finding.title}</span>
+              <span className="mt-1 block max-w-[62ch] text-[13px] leading-relaxed text-muted">{finding.impact || finding.observed}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              <span aria-hidden className="w-3 text-right text-[13px] text-muted">{open ? '\u2212' : '+'}</span>
+            </span>
+          </button>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted print:hidden">
+            {finding.service ? <span className="rounded-btn bg-canvas px-2 py-0.5 font-medium text-ink">{finding.service}</span> : null}
+            {finding.priority !== 'none' ? (
+              <span className={finding.priority === 'critical' ? 'font-medium text-critical' : 'font-medium text-ink'}>
+                {finding.priority === 'critical' ? 'Critical' : `${finding.priority[0].toUpperCase()}${finding.priority.slice(1)} priority`}
+              </span>
+            ) : (
+              <span>No saved priority</span>
+            )}
+            {finding.sourceUrl ? <span>{evidenceLabel(finding.sourceUrl)}</span> : null}
+            {hasImage ? <span>Saved screenshot</span> : null}
           </div>
-        ) : null}
+
+          <div id={detailId} className={open ? 'mt-3' : 'mt-3 hidden print:block'}>
+            <div className={hasImage ? 'grid gap-6 lg:grid-cols-5' : ''}>
+              <div className={hasImage ? 'lg:col-span-3' : ''}>
+                <dl className="space-y-3">
+                  <div>
+                    <dt className="text-micro font-medium uppercase tracking-wide text-muted">What we observed</dt>
+                    <dd className="mt-1 text-body text-ink">{finding.observed}</dd>
+                  </div>
+                  {finding.impact ? (
+                    <div>
+                      <dt className="text-micro font-medium uppercase tracking-wide text-muted">Why it matters</dt>
+                      <dd className="mt-1 text-body text-ink">{finding.impact}</dd>
+                    </div>
+                  ) : null}
+                  <div>
+                    <dt className="text-micro font-medium uppercase tracking-wide text-muted">Evidence</dt>
+                    <dd>
+                      <Evidence url={finding.sourceUrl} quote={finding.quote} />
+                      {finding.alsoSeenAt && finding.alsoSeenAt.length > 0 ? (
+                        <p className="mt-1 text-micro text-muted">
+                          Also seen on{' '}
+                          {finding.alsoSeenAt.map((url, i) => (
+                            <span key={url}>
+                              {i > 0 ? ', ' : ''}
+                              <a className="underline decoration-line underline-offset-2 hover:text-ink" href={url} target="_blank" rel="noreferrer">
+                                {url.replace(/^https?:\/\//, '')}
+                              </a>
+                            </span>
+                          ))}
+                        </p>
+                      ) : null}
+                    </dd>
+                  </div>
+                  {finding.closes ? (
+                    <div>
+                      <dt className="text-micro font-medium uppercase tracking-wide text-muted">What closes it</dt>
+                      <dd className="mt-1 text-body text-ink">{finding.closes}</dd>
+                    </div>
+                  ) : null}
+                  {behindUnread && behind ? (
+                    <div>
+                      <dt className="text-micro font-medium uppercase tracking-wide text-muted">About this page</dt>
+                      <dd className="mt-1 text-meta text-muted">
+                        {evidenceLabel(behind.url)} was {readOutcome(behind).line}. Read this finding as what the scan could see, not as a verdict on the page.
+                      </dd>
+                    </div>
+                  ) : null}
+                  {related.length > 0 ? (
+                    <div>
+                      <dt className="text-micro font-medium uppercase tracking-wide text-muted">Related evidence</dt>
+                      <dd className="mt-1 text-meta text-muted">
+                        Kept as a separate finding. The same thing was read on{' '}
+                        {related.map((sibling, i) => (
+                          <span key={sibling.id}>
+                            {i > 0 ? ', ' : ''}
+                            {sibling.sourceUrl ? (
+                              <a className="underline decoration-line underline-offset-2 hover:text-ink" href={sibling.sourceUrl} target="_blank" rel="noreferrer">
+                                {evidenceLabel(sibling.sourceUrl)}
+                              </a>
+                            ) : (
+                              'no named page'
+                            )}
+                          </span>
+                        ))}
+                        .
+                      </dd>
+                    </div>
+                  ) : null}
+                  {!hasImage && repeatOf !== null ? (
+                    <p className="text-micro text-muted">The page behind this finding is shown at finding {repeatOf}.</p>
+                  ) : null}
+                </dl>
+              </div>
+              {hasImage ? (
+                <div className="lg:col-span-2">
+                  <Shot report={report} url={finding.sourceUrl} />
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </div>
       </div>
     </article>
   )
-}
-
-function groupFindings(findings: Finding[]): { title: string; items: { finding: Finding; number: number }[] }[] {
-  const groups = new Map<string, { finding: Finding; number: number }[]>()
-  findings.forEach((finding, index) => {
-    const key = finding.service || 'Site, content and clarity'
-    const list = groups.get(key) ?? []
-    list.push({ finding, number: index + 1 })
-    groups.set(key, list)
-  })
-  return [...groups.entries()].map(([title, items]) => ({ title, items }))
 }
 
 const stateWord: Record<'pass' | 'fail' | 'unknown', string> = {
@@ -603,11 +614,45 @@ export function ReportBody({
   })
   const limits = every.limits
   const related = relatedFindings(findings)
-  const shots = uniqueScreenshots(findings)
-  const priority = nav?.filters.priority
-  const filterFindings = section === 'findings' && (priority === 'critical' || priority === 'high')
-  const groups = groupFindings(findings)
-  const shown = filterFindings ? findings.filter(finding => finding.priority === priority) : findings
+  const [query, setQuery] = useState('')
+  const [priority, setPriority] = useState<'all' | PriorityKey>('all')
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set())
+  const [allOpen, setAllOpen] = useState(false)
+  const seeded = useRef(false)
+  const askedPriority = nav?.filters.priority
+  useEffect(() => {
+    if (askedPriority === 'critical' || askedPriority === 'high') setPriority(askedPriority)
+  }, [askedPriority])
+  useEffect(() => {
+    if (seeded.current || findings.length === 0) return
+    seeded.current = true
+    const order: PriorityKey[] = ['critical', 'high', 'medium', 'low', 'none']
+    const top = [...findings].sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority))[0]
+    setOpenIds(new Set([top.id]))
+  }, [findings])
+  const priorityOrder: PriorityKey[] = ['critical', 'high', 'medium', 'low', 'none']
+  const byPriority = [...findings].sort(
+    (a, b) => priorityOrder.indexOf(a.priority) - priorityOrder.indexOf(b.priority),
+  )
+  const shots = uniqueScreenshots(byPriority)
+  const numbering = new Map(byPriority.map((finding, index) => [finding.id, index + 1]))
+  const needle = query.trim().toLowerCase()
+  const searched = needle
+    ? byPriority.filter((finding) =>
+        `${finding.title} ${finding.observed} ${finding.impact} ${finding.closes} ${finding.service}`.toLowerCase().includes(needle),
+      )
+    : byPriority
+  const visible = priority === 'all' ? searched : searched.filter((finding) => finding.priority === priority)
+  const priorityChips: { key: 'all' | PriorityKey; label: string; count: number }[] = [
+    { key: 'all' as const, label: 'All', count: searched.length },
+    ...priorityOrder
+      .map((key) => ({
+        key,
+        label: key === 'none' ? 'No priority' : `${key[0].toUpperCase()}${key.slice(1)}`,
+        count: searched.filter((finding) => finding.priority === key).length,
+      }))
+      .filter((chip) => chip.count > 0),
+  ]
   const counts = scanCounts(report)
   const audienceSaid = Boolean(report.business.audience) && !/does not say/i.test(report.business.audience)
   const pagesRead = report.pages.length
@@ -739,42 +784,90 @@ export function ReportBody({
       <Card>
         <CardHeader
           title="Findings"
-          description="Grouped by the expertise each one needs. Every finding names the page it came from."
+          description="Every finding the scan recorded, the most costly first. Open one to read its evidence."
           action={
             <span className="text-micro text-muted">
-              {findings.length} findings · {report.pages.length} pages read
+              {findings.length} {findings.length === 1 ? 'finding' : 'findings'} ·{' '}
+              {new Set(report.pages.filter((page) => readOutcome(page).read).map((page) => page.url.replace(/\/$/, ''))).size} pages read
             </span>
           }
         />
         <CardBody>
-          {filterFindings ? <div className="mb-4 flex flex-wrap items-center justify-between gap-2 print:hidden"><p className="text-[14px] text-muted">{shown.length} {priority === 'high' ? 'high-priority' : 'critical'} findings</p><Button variant="ghost" size="sm" onClick={() => nav?.open('findings')}>Show all findings</Button></div> : null}
           {findings.length === 0 ? (
             <p className="text-body text-muted">No finding was recorded. That is not the same as a clean site.</p>
           ) : (
-            <div className="space-y-8">
-              {filterFindings && !shown.length ? <p className="text-body text-muted print:hidden">No finding has that saved priority.</p> : null}
-              {groups.map((group) => (
-                <section key={group.title} className={filterFindings && !group.items.some(item => item.finding.priority === priority) ? 'hidden print:block' : ''}>
-                  <div className="mb-3 flex items-center gap-3">
-                    <h3 className="text-section text-ink">{group.title}</h3>
-                    <span className="h-px flex-1 bg-line" aria-hidden />
-                    <span className="text-micro text-muted">{group.items.length}</span>
+            <>
+              <div className="mb-4 space-y-3 print:hidden">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search findings"
+                    aria-label="Search findings"
+                    className="min-h-10 w-full rounded-btn border border-line bg-white px-3 text-[14px] text-ink placeholder:text-muted sm:w-64"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {priorityChips.map((chip) => (
+                      <button
+                        key={chip.key}
+                        type="button"
+                        onClick={() => setPriority(chip.key)}
+                        aria-pressed={priority === chip.key}
+                        className={
+                          priority === chip.key
+                            ? 'min-h-9 rounded-btn bg-ink px-3 text-[12px] font-medium text-white'
+                            : 'min-h-9 rounded-btn border border-line px-3 text-[12px] font-medium text-muted hover:text-ink'
+                        }
+                      >
+                        {chip.label} {chip.count}
+                      </button>
+                    ))}
                   </div>
-                  {group.items.map(({ finding, number }) => (
-                    <div key={finding.id} className={filterFindings && finding.priority !== priority ? 'hidden print:block' : ''}><FindingCard
-                      related={related.get(finding.id) ?? []}
+                  <button
+                    type="button"
+                    onClick={() => setAllOpen((open) => !open)}
+                    className="min-h-9 rounded-btn px-2 text-[12px] font-medium text-muted underline underline-offset-4 hover:text-ink"
+                  >
+                    {allOpen ? 'Collapse all' : 'Expand all'}
+                  </button>
+                </div>
+                <p className="text-[12px] text-muted">
+                  Showing {visible.length} of {findings.length}.
+                </p>
+              </div>
+              {visible.length === 0 ? (
+                <p className="text-body text-muted">No finding matches that search.</p>
+              ) : (
+                <div>
+                  {visible.map((finding, index) => (
+                    <FindingCard
                       key={finding.id}
                       finding={finding}
-                      index={number}
+                      index={numbering.get(finding.id) ?? index + 1}
                       report={report}
-                      repeatOf={shots.get(finding.sourceUrl ?? '') !== undefined && shots.get(finding.sourceUrl ?? '') !== number
-                        ? (shots.get(finding.sourceUrl ?? '') as number)
-                        : null}
-                    /></div>
+                      related={related.get(finding.id) ?? []}
+                      repeatOf={
+                        finding.sourceUrl &&
+                        shots.get(finding.sourceUrl) !== undefined &&
+                        shots.get(finding.sourceUrl) !== numbering.get(finding.id)
+                          ? (shots.get(finding.sourceUrl) as number)
+                          : null
+                      }
+                      open={allOpen || openIds.has(finding.id)}
+                      onToggle={() =>
+                        setOpenIds((current) => {
+                          const next = new Set(current)
+                          if (next.has(finding.id)) next.delete(finding.id)
+                          else next.add(finding.id)
+                          return next
+                        })
+                      }
+                    />
                   ))}
-                </section>
-              ))}
-            </div>
+                </div>
+              )}
+            </>
           )}
         </CardBody>
       </Card>
