@@ -68,3 +68,90 @@
     scrollbar-color: #d5d9d2 transparent;
   }
 }
+
+/*
+ * The printed report. This is the client's PDF: the browser prints the page
+ * they were reading, so these rules decide the page furniture, the breaks and
+ * what gets left out. Nothing here changes a word of the report.
+ */
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm 14mm 18mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+  }
+
+  /* Interactive chrome has no meaning on paper. */
+  .print\:hidden,
+  [data-print-hide] {
+    display: none !important;
+  }
+
+  /* Repeated on every page. */
+  .print-furniture {
+    display: flex !important;
+    position: fixed;
+    left: 0;
+    right: 0;
+    justify-content: space-between;
+    gap: 8mm;
+    font-size: 8.5pt;
+    color: var(--color-muted);
+    border-color: var(--color-line);
+  }
+
+  .print-furniture-top {
+    top: 0;
+    padding-bottom: 2mm;
+    border-bottom: 0.4pt solid var(--color-line);
+  }
+
+  .print-furniture-foot {
+    bottom: 0;
+    padding-top: 2mm;
+    border-top: 0.4pt solid var(--color-line);
+  }
+
+  .report-page {
+    padding: 4mm 0 0;
+  }
+
+  /* A card, a finding or a screenshot is never sliced across two pages. */
+  .rounded-card,
+  .report-block,
+  figure,
+  li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* A source on paper has to be readable without a click. */
+  .print-url a::after {
+    content: ' (' attr(href) ')';
+    font-size: 8.5pt;
+    color: var(--color-muted);
+    overflow-wrap: anywhere;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* Screenshots are the evidence; keep them at their proportions. */
+  img {
+    max-width: 100% !important;
+    break-inside: avoid;
+  }
+}
