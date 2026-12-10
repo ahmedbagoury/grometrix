@@ -182,35 +182,25 @@ export function SharedReportPage() {
       </header>
 
       <nav aria-label="Report sections" className="mb-6 print:hidden">
-        {/* One row that scrolls on a phone rather than wrapping into a second
-            line with the copy button stranded under it. */}
-        <div className="relative">
-        <div className="-mx-6 flex items-center gap-1 overflow-x-auto border-b border-line px-6 sm:mx-0 sm:px-0">
-        {REPORT_SECTIONS.map((entry) => {
-          const active = entry.key === section
-          return (
-            <button
-              key={entry.key}
-              type="button"
-              onClick={() => setParams(entry.key === 'overview' ? {} : { section: entry.key }, { replace: true })}
-              aria-current={active ? 'page' : undefined}
-              className={
-                active
-                  ? 'shrink-0 whitespace-nowrap rounded-t-btn border-b-2 border-ink px-3 py-2 text-meta font-medium text-ink'
-                  : 'shrink-0 whitespace-nowrap rounded-t-btn border-b-2 border-transparent px-3 py-2 text-meta text-muted hover:text-ink'
-              }
-            >
-              {entry.label}
-            </button>
-          )
-        })}
-        </div>
-        {/* The row scrolls on a phone; this says so instead of ending on a
-            clipped letter that looks like the last tab. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-6 top-0 h-full w-20 bg-gradient-to-l from-canvas from-40% via-canvas/80 to-transparent sm:hidden"
-        />
+        <div className="flex flex-wrap items-center gap-1 border-b border-line">
+          {REPORT_SECTIONS.map((entry) => {
+            const active = entry.key === section
+            return (
+              <button
+                key={entry.key}
+                type="button"
+                onClick={() => setParams(entry.key === 'overview' ? {} : { section: entry.key }, { replace: true })}
+                aria-current={active ? 'page' : undefined}
+                className={
+                  active
+                    ? 'shrink-0 whitespace-nowrap rounded-t-btn border-b-2 border-ink px-3 py-2 text-meta font-medium text-ink'
+                    : 'shrink-0 whitespace-nowrap rounded-t-btn border-b-2 border-transparent px-3 py-2 text-meta text-muted hover:text-ink'
+                }
+              >
+                {entry.label}
+              </button>
+            )
+          })}
         </div>
         <div className="mt-2 flex justify-end">
           <button
