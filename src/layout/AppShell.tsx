@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import { LogOut, Menu, X } from 'lucide-react'
+import { LogOut, Menu, ShieldOff, X } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { useSession } from '@/app/session'
 import { initials } from '@/domain/format'
@@ -20,7 +20,7 @@ export function AppShell({
   title: string
   children: ReactNode
 }) {
-  const { user, signOut, config } = useSession()
+  const { user, signOut, signOutEverywhere, config } = useSession()
   const [open, setOpen] = useState(false)
   const location = useLocation()
 
@@ -92,6 +92,15 @@ export function AppShell({
               className="rounded-btn p-1.5 text-white/50 hover:bg-white/10 hover:text-white"
             >
               <LogOut size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOutEverywhere()}
+              aria-label="Sign out on every device"
+              title="Sign out on every device"
+              className="rounded-btn p-1.5 text-white/50 hover:bg-white/10 hover:text-white"
+            >
+              <ShieldOff size={16} />
             </button>
           </div>
         </div>
