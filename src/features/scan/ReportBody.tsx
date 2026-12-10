@@ -7,8 +7,7 @@ import { evidenceLabel, modelSummary, pageFor, scanCounts, type ScanReport } fro
 import {
   checkStatus,
   readActions,
-  readBuyerPoint,
-  readGap,
+  splitLimits,
   summarise,
   uniqueScreenshots,
   type Finding,
@@ -128,6 +127,19 @@ function FindingCard({
               <dt className="text-micro font-medium uppercase tracking-wide text-muted">Evidence</dt>
               <dd>
                 <Evidence url={finding.sourceUrl} quote={finding.quote} />
+                {finding.alsoSeenAt && finding.alsoSeenAt.length > 0 ? (
+                  <p className="mt-1 text-micro text-muted">
+                    Also seen on{' '}
+                    {finding.alsoSeenAt.map((url, i) => (
+                      <span key={url}>
+                        {i > 0 ? ', ' : ''}
+                        <a className="underline decoration-line underline-offset-2 hover:text-ink" href={url} target="_blank" rel="noreferrer">
+                          {url.replace(/^https?:\/\//, '')}
+                        </a>
+                      </span>
+                    ))}
+                  </p>
+                ) : null}
               </dd>
             </div>
             {finding.closes ? (
@@ -176,11 +188,10 @@ function groupFindings(findings: Finding[]): { title: string; items: { finding: 
 export function ReportBody({ report }: { report: ScanReport }) {
   const summary = summarise(report)
   const actions = readActions(report)
-  const shots = uniqueScreenshots(report)
-  const buyer = report.buyerView.map(readBuyerPoint)
-  const gaps = report.gaps.map(readGap)
-  const limits = [...buyer, ...gaps].filter((finding) => finding.limit)
-  const findings = [...buyer, ...gaps].filter((finding) => !finding.limit)
+  // One defect reads once: findings that describe the same thing arrive merged,
+  // with the other page kept as further evidence.
+  const { findings, limits } = splitLimits(report)
+  const shots = uniqueScreenshots(findings)
   const groups = groupFindings(findings)
   const criticalFindings = findings.filter((finding) => finding.status === 'critical')
   const counts = scanCounts(report)
