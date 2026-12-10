@@ -276,6 +276,15 @@ function MatrixBadge({ state }: { state: 'pass' | 'fail' | 'unknown' }) {
   )
 }
 
+/** The domain, for a column label a phone can hold. */
+function shortName(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '').split('.')[0]
+  } catch {
+    return url.replace(/^https?:\/\//, '')
+  }
+}
+
 function pagesTouched(competitor: ScanCompetitor): number {
   return new Set(competitor.checks.map((check) => check.evidenceUrl).filter(Boolean)).size
 }
@@ -360,9 +369,7 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
         ))}
       </div>
 
-      {/* The table needs width, so on a phone it scrolls sideways with the
-          check names pinned to the left edge. */}
-      <div className="mt-6 overflow-x-auto">
+      <div className="mt-6 hidden overflow-x-auto md:block">
         <table className="w-full min-w-[760px] table-fixed border-collapse text-meta">
           <thead>
             <tr className="border-b border-line text-left align-bottom">
@@ -442,6 +449,80 @@ function CompetitorTable({ report, competitors }: { report: ScanReport; competit
           </tbody>
         </table>
       </div>
+
+      {/* A table needs width. On a phone the same comparison is read one check
+          at a time: the four answers side by side, detail on tap, nothing to
+          scroll sideways. */}
+      <p className="mt-4 text-micro text-muted md:hidden">Tap a check to read what each site did.</p>
+      <ul className="mt-2 divide-y divide-line md:hidden">
+        {ids.map((id) => {
+          const client = clientById.get(id)
+          const cells = [
+            {
+              key: 'this',
+              short: 'This site',
+              state: client ? client.state : ('unknown' as const),
+              detail: client ? client.detail : 'This site has no equivalent to check.',
+              url: client?.evidenceUrl ?? null,
+            },
+            ...competitors.map((competitor) => {
+              const found = competitor.checks.find((check) => check.id === id)
+              return {
+                key: competitor.url,
+                short: shortName(competitor.finalUrl),
+                state: !competitor.reached ? ('unknown' as const) : found ? found.state : ('unknown' as const),
+                detail: !competitor.reached
+                  ? 'The site did not answer, so nothing was read.'
+                  : found
+                    ? found.detail
+                    : 'Not measured on this site.',
+                url: found?.evidenceUrl ?? null,
+              }
+            }),
+          ]
+          return (
+            <li key={id} className="py-3">
+              <details>
+                <summary className="cursor-pointer list-none">
+                  <span className="text-meta font-medium text-ink">{labels.get(id) ?? id}</span>
+                  <span className="mt-1.5 flex flex-wrap gap-1.5">
+                    {cells.map((cell) => (
+                      <span
+                        key={cell.key}
+                        className="inline-flex items-center gap-1 rounded-btn border border-line px-1.5 py-0.5 text-[11px] text-muted"
+                      >
+                        <span className="max-w-[86px] truncate">{cell.short}</span>
+                        <MatrixBadge state={cell.state} />
+                      </span>
+                    ))}
+                  </span>
+                </summary>
+                <ul className="mt-2 space-y-2">
+                  {cells.map((cell) => (
+                    <li key={cell.key}>
+                      <p className="text-micro font-medium text-ink">{cell.short}</p>
+                      <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
+                        <MatrixBadge state={cell.state} />
+                        <span className="text-micro text-muted">{cell.detail}</span>
+                      </div>
+                      {cell.url ? (
+                        <a
+                          href={cell.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="mt-0.5 inline-block text-micro text-muted underline decoration-line underline-offset-2 hover:text-ink"
+                        >
+                          {evidenceLabel(cell.url)}
+                        </a>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </li>
+          )
+        })}
+      </ul>
 
       {theyDoThis.length > 0 || onlyHere.length > 0 || unmeasured.length > 0 ? (
         <div className="mt-6 space-y-4 border-t border-line pt-4">
@@ -1123,7 +1204,7 @@ export function ReportBody({
       <Card>
         <CardHeader
           title="How this was read"
-          description="Every check, including the ones that passed, so the report can be argued with."
+          description="Every check, including the ones that passed, so the report can be argued with. A check is Yes, No, or Not measured, and each row names the page it was judged on."
         />
         <CardBody>
           <ul className="divide-y divide-line">
@@ -1131,48 +1212,78 @@ export function ReportBody({
               // A check whose page never came back judged nothing, so it says so
               // instead of reporting the empty page as a fault.
               const page = check.evidenceUrl ? pageFor(report, check.evidenceUrl) : undefined
-              const unread = page && !readOutcome(page).read
+              const unread = page ? !readOutcome(page).read : false
               return (
                 <li key={check.id} className="py-3 first:pt-0 last:pb-0">
-                  <p className="text-meta font-medium text-ink">{check.label}</p>
-                  <p className="text-micro text-muted">
+                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <p className="text-meta font-medium text-ink">{check.label}</p>
+                    {unread ? <MatrixBadge state="unknown" /> : <MatrixBadge state={check.state} />}
+                    <span className="text-micro text-muted">
+                      {unread
+                        ? 'Not verified: the page did not come back'
+                        : check.state === 'unknown'
+                          ? 'Not measured'
+                          : `Verified on ${evidenceLabel(page?.url ?? check.evidenceUrl ?? '')}`}
+                    </span>
+                  </div>
+                  <p className="mt-1 max-w-[62rem] text-micro text-muted">
                     {unread ? `Not measured: ${evidenceLabel(page!.url)} was ${readOutcome(page!).line}.` : check.detail}
                   </p>
+                  {check.evidenceUrl ? (
+                    <a
+                      href={check.evidenceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 inline-block text-micro text-muted underline decoration-line underline-offset-2 hover:text-ink"
+                    >
+                      {evidenceLabel(check.evidenceUrl)}
+                    </a>
+                  ) : null}
                 </li>
               )
             })}
           </ul>
-          {notReadPages(report).length > 0 ? (
-            <div className="mt-4 rounded-card border border-line bg-canvas px-4 py-3 print:break-inside-avoid">
-              <p className="text-meta font-medium text-ink">Pages not read in this scan</p>
-              <ul className="mt-1 space-y-1">
-                {notReadPages(report).map((page) => (
-                  <li key={page.url} className="text-micro text-muted">
-                    <a href={page.url} target="_blank" rel="noreferrer" className="hover:text-ink">{evidenceLabel(page.url)}</a> · {readOutcome(page).line}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-micro text-muted">
-                These pages were not checked, so they are neither healthy nor evidence of a problem. What the report says about them is missing, not passed.
+
+          <details className="mt-5 rounded-card border border-line bg-canvas px-4 py-3 print:break-inside-avoid" open>
+            <summary className="cursor-pointer text-meta font-medium text-ink">
+              Limitations, and the pages that could not be accessed
+            </summary>
+            <div className="mt-2 space-y-3">
+              <p className="max-w-[62rem] text-micro text-muted">
+                {notReadPages(report).length > 0
+                  ? `${notReadPages(report).length} of the ${report.pages.length} pages this scan tried were not read. They are neither healthy nor evidence of a problem: what the report says about them is missing, not passed.`
+                  : `All ${report.pages.length} pages this scan tried came back, so nothing here is unread.`}
               </p>
+              {notReadPages(report).length > 0 ? (
+                <ul className="space-y-1">
+                  {notReadPages(report).map((page) => (
+                    <li key={page.url} className="text-micro text-muted">
+                      <a href={page.url} target="_blank" rel="noreferrer" className="hover:text-ink">
+                        {evidenceLabel(page.url)}
+                      </a>{' '}
+                      · {readOutcome(page).line}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <div>
+                <p className="text-micro font-medium text-ink">Pages read</p>
+                <ul className="mt-1 space-y-1">
+                  {report.pages.map((page) => (
+                    <li key={page.url} className="text-micro text-muted">
+                      <a href={page.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink">
+                        {evidenceLabel(page.url)} <ExternalLink size={11} aria-hidden />
+                      </a>
+                      {' · '}
+                      {readOutcome(page).line}
+                      {page.prices.length > 0 ? ` · ${page.prices.length} prices` : ''}
+                      {page.screenshotUrl ? '' : ' · screenshot did not render'}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
-          ) : null}
-          <div className="mt-4 border-t border-line pt-3">
-            <p className="text-meta font-medium text-ink">Pages read</p>
-            <ul className="mt-1 space-y-1">
-              {report.pages.map((page) => (
-                <li key={page.url} className="text-micro text-muted">
-                  <a href={page.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink">
-                    {evidenceLabel(page.url)} <ExternalLink size={11} aria-hidden />
-                  </a>
-                  {' · '}
-                  {readOutcome(page).line}
-                  {page.prices.length > 0 ? ` · ${page.prices.length} prices` : ''}
-                  {page.screenshotUrl ? '' : ' · screenshot did not render'}
-                </li>
-              ))}
-            </ul>
-          </div>
+          </details>
         </CardBody>
       </Card>
       </div>
