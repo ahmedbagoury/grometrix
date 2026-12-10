@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { Badge } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
-import { evidenceLabel, modelSummary, pageFor, scanCounts, type ScanReport } from '@/domain/scan'
+import { INCOMPLETE_LINE, evidenceLabel, modelSummary, pageFor, readingIncomplete, scanCounts, type ScanReport } from '@/domain/scan'
 import {
   checkStatus,
   readActions,
@@ -185,7 +186,15 @@ function groupFindings(findings: Finding[]): { title: string; items: { finding: 
  * both read the same way. Nothing here adds a claim the report did not make:
  * every part is the scanner's own sentence, split for reading.
  */
-export function ReportBody({ report }: { report: ScanReport }) {
+export function ReportBody({
+  report,
+  onRetry,
+  retrying,
+}: {
+  report: ScanReport
+  onRetry?: () => void
+  retrying?: boolean
+}) {
   const summary = summarise(report)
   const actions = readActions(report)
   // One defect reads once: findings that describe the same thing arrive merged,
@@ -198,6 +207,26 @@ export function ReportBody({ report }: { report: ScanReport }) {
 
   return (
     <div className="space-y-6">
+      {/* A report whose written reading failed never looks finished. */}
+      {readingIncomplete(report) ? (
+        <div role="status" className="rounded-card border border-critical/40 bg-critical/5 px-4 py-3">
+          <p className="flex items-center gap-2 text-card text-ink">
+            <span aria-hidden className="text-critical">
+              ▲
+            </span>
+            Incomplete scan
+          </p>
+          <p className="mt-1 max-w-[62rem] text-meta text-ink">{INCOMPLETE_LINE}</p>
+          {onRetry ? (
+            <div className="mt-3">
+              <Button variant="secondary" size="sm" onClick={onRetry} loading={retrying}>
+                Run the scan again
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* Executive summary: the situation in half a minute. */}
       <Card>
         <CardHeader title="The situation in half a minute" description="Counts and the first three moves, read from the findings below." />
@@ -248,7 +277,7 @@ export function ReportBody({ report }: { report: ScanReport }) {
               </ol>
             </div>
           ) : null}
-          <p className="whitespace-nowrap text-micro text-muted">{modelSummary(report)}</p>
+          {report.model.used ? <p className="whitespace-nowrap text-micro text-muted">{modelSummary(report)}</p> : null}
         </CardBody>
       </Card>
 
