@@ -20,16 +20,19 @@ export function CardHeader({
   description,
   action,
   className,
+  titleClassName,
 }: {
   title: ReactNode
   description?: ReactNode
   action?: ReactNode
   className?: string
+  /** The report sets its own scale; other surfaces keep the default. */
+  titleClassName?: string
 }) {
   return (
     <div className={cn('flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-4', className)}>
       <div>
-        <h3 className="text-card">{title}</h3>
+        <h3 className={titleClassName ?? 'text-card'}>{title}</h3>
         {description ? <p className="mt-0.5 text-meta text-muted">{description}</p> : null}
       </div>
       {action}
