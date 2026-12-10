@@ -162,9 +162,47 @@
   /* Only a screenshot is never sliced. Everything else may break across a
      page: keeping whole findings together left half-empty pages, and a half
      empty page in a client's PDF reads as a file that failed to build. */
-  figure {
+  figure,
+  li {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  /* The finding's screenshot sits beside its words on paper: a full-width
+     screenshot per finding spent a whole page on one problem. This has to
+     outrank the block rule above, which matches the same element. */
+  .report-print-shell article .finding-media {
+    display: grid !important;
+    grid-template-columns: 3fr 2fr;
+    gap: 6mm;
+    align-items: start;
+  }
+
+  .report-print-shell article .finding-media > * {
+    min-width: 0;
+  }
+
+  .report-print-shell article {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* The comparison table prints on the paper, not off its edge. */
+  .report-print-shell table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: fixed;
+    font-size: 8.5px;
+  }
+
+  .report-print-shell th,
+  .report-print-shell td {
+    position: static !important;
+    left: auto !important;
+  }
+
+  .report-print-shell .overflow-x-auto {
+    overflow: visible !important;
   }
 
   h1,
@@ -176,7 +214,7 @@
 
   /* A screenshot keeps its proportions but may not eat a whole page. */
   figure img {
-    max-height: 92mm;
+    max-height: 55mm;
     width: auto;
     max-width: 100%;
     break-inside: avoid;
