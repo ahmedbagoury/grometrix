@@ -1270,4 +1270,4 @@ export function ReportBody({
       </div>
     </div>
   )
-                  }
+}
