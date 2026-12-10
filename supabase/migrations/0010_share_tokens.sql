@@ -6,13 +6,15 @@
 -- database's cryptographic source, written as hex, which is 128 bits. The
 -- readable company name stays in front of it.
 
+-- pgcrypto lives in the extensions schema on Supabase, so the function's search
+-- path includes it and gen_random_bytes resolves there.
 create extension if not exists pgcrypto;
 
 create or replace function public.create_scan_share(scan_id uuid)
 returns text
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   base text;

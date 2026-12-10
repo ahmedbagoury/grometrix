@@ -137,7 +137,12 @@ export function readActions(report: ScanReport): ActionStep[] {
   return report.actions.map((action) => {
     const raw = clean(action.text)
     const band = (/^(NOW|NEXT|LATER)\b/i.exec(raw)?.[1].toUpperCase() ?? '') as ActionStep['band']
-    const text = band ? raw.replace(/^(NOW|NEXT|LATER)\s*[:\-]\s*/i, '') : raw
+    // The expertise already shows as a chip on the finding, so the step itself
+    // does not repeat "(Service: ...)".
+    const text = (band ? raw.replace(/^(NOW|NEXT|LATER)\s*[:\-]\s*/i, '') : raw)
+      .replace(/\s*\(service\s*:[^)]*\)\.?/gi, '')
+      .replace(/\s*service\s*:\s*[^.]+\.?$/i, '')
+      .trim()
     return {
       order: action.order,
       band,

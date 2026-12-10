@@ -63,13 +63,10 @@ function Evidence({ url, quote }: { url: string | null; quote?: string }) {
 }
 
 /** The render of the page a finding cites, or a plain sentence when it is missing. */
-function Shot({ report, url, repeatOf }: { report: ScanReport; url: string | null; repeatOf: number | null }) {
+function Shot({ report, url }: { report: ScanReport; url: string | null }) {
   const [failed, setFailed] = useState(false)
   const page = pageFor(report, url)
   if (!url) return null
-  if (repeatOf !== null) {
-    return <p className="mt-2 text-micro text-muted">Same page as finding {repeatOf}; its screenshot is shown there.</p>
-  }
   if (failed || !page?.screenshotUrl) {
     return <p className="mt-2 text-micro text-muted">The screenshot of {evidenceLabel(url)} did not render.</p>
   }
@@ -98,6 +95,7 @@ function FindingCard({
   report: ScanReport
   repeatOf: number | null
 }) {
+  const hasImage = Boolean(finding.sourceUrl) && repeatOf === null && Boolean(pageFor(report, finding.sourceUrl)?.screenshotUrl)
   return (
     <article className="border-b border-line py-6 first:pt-0 last:border-0 last:pb-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -113,8 +111,8 @@ function FindingCard({
         </div>
       </div>
 
-      <div className="mt-3 grid gap-6 lg:grid-cols-5">
-        <div className="lg:col-span-3">
+      <div className={hasImage ? 'mt-3 grid gap-6 lg:grid-cols-5' : 'mt-3'}>
+        <div className={hasImage ? 'lg:col-span-3' : ''}>
           <dl className="space-y-3">
             <div>
               <dt className="text-micro font-medium uppercase tracking-wide text-muted">What we observed</dt>
@@ -144,11 +142,16 @@ function FindingCard({
                 <Badge tone="accent">{finding.service}</Badge>
               </div>
             ) : null}
+            {!hasImage && repeatOf !== null ? (
+              <p className="text-micro text-muted">The page behind this finding is shown at finding {repeatOf}.</p>
+            ) : null}
           </dl>
         </div>
-        <div className="lg:col-span-2">
-          <Shot report={report} url={finding.sourceUrl} repeatOf={repeatOf} />
-        </div>
+        {hasImage ? (
+          <div className="lg:col-span-2">
+            <Shot report={report} url={finding.sourceUrl} />
+          </div>
+        ) : null}
       </div>
     </article>
   )

@@ -1,5 +1,14 @@
 import { jsPDF } from 'jspdf'
 import { evidenceLabel, modelSummary, pageFor, scanCounts, type SharedScan } from '@/domain/scan'
+import {
+  checkStatus,
+  readActions,
+  readBuyerPoint,
+  readGap,
+  summarise,
+  uniqueScreenshots,
+  type Finding,
+} from './reportModel'
 
 const PAGE_W = 210
 const PAGE_H = 297
@@ -10,6 +19,14 @@ const BOTTOM = PAGE_H - 20
 const ink: [number, number, number] = [23, 33, 43]
 const muted: [number, number, number] = [107, 114, 128]
 const line: [number, number, number] = [226, 228, 232]
+
+const statusWord: Record<string, string> = {
+  critical: 'Critical',
+  'needs-improvement': 'Needs improvement',
+  good: 'Good',
+  opportunity: 'Opportunity',
+  unknown: 'Not known',
+}
 
 /** Turn one remote screenshot into a JPEG data URL the PDF can hold. */
 async function shotData(url: string): Promise<{ data: string; w: number; h: number } | null> {
@@ -35,8 +52,9 @@ async function shotData(url: string): Promise<{ data: string; w: number; h: numb
 }
 
 /**
- * The report as a PDF file: the same sections and the same screenshots as the
- * shared page, so the client can keep a copy without printing anything.
+ * The report as a PDF file: the same sections, the same structure and the same
+ * screenshots as the shared page, so the client keeps a copy that matches what
+ * they read.
  */
 export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
   const report = scan.report
@@ -63,7 +81,6 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     doc.setTextColor(...color)
     const lines = doc.splitTextToSize(text, CONTENT_W) as string[]
     const step = size * 0.52
-    // A numbered point that would break mid-sentence moves to the next page instead.
     if (keepTogether && lines.length * step + gap < BOTTOM - MARGIN && y + lines.length * step + gap > BOTTOM) {
       doc.addPage()
       y = MARGIN
@@ -76,8 +93,17 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     y += gap
   }
 
+  const label = (text: string) => {
+    ensure(6)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(8)
+    doc.setTextColor(...muted)
+    doc.text(text.toUpperCase(), MARGIN, y)
+    y += 4
+  }
+
   const heading = (text: string, sub?: string) => {
-    ensure(16)
+    ensure(18)
     y += 4
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(13)
@@ -113,15 +139,55 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
       paragraph(`The screenshot of ${evidenceLabel(url)} did not render.`, 8.5, muted, 2)
       return
     }
-    const width = CONTENT_W * 0.72
+    const width = CONTENT_W * 0.68
     const height = (image.h / image.w) * width
-    const capped = Math.min(height, 95)
+    const capped = Math.min(height, 92)
     const drawW = (capped / height) * width
     ensure(capped + 8)
     doc.addImage(image.data, 'JPEG', MARGIN, y, drawW, capped)
     y += capped + 2
     paragraph(`Screenshot of ${evidenceLabel(url)}`, 8, muted, 2)
   }
+
+  const findingBlock = async (finding: Finding, number: number, seen: Set<string>, repeatOf: number | null) => {
+    ensure(30)
+    paragraph(`${number}. ${finding.title}`, 11.5, ink, 1.2, 'bold', true)
+    paragraph(
+      `${statusWord[finding.status]}${finding.priority !== 'none' ? ` · Priority: ${finding.priority}` : ''}`,
+      8.5,
+      muted,
+      1.6,
+    )
+    label('What we observed')
+    paragraph(finding.observed, 10, ink, 1.2)
+    if (finding.impact) {
+      label('Why it matters')
+      paragraph(finding.impact, 10, ink, 1.2)
+    }
+    label('Evidence')
+    source(finding.sourceUrl, finding.quote)
+    if (repeatOf !== null) {
+      paragraph(`The page behind this finding is shown at finding ${repeatOf}.`, 8.5, muted, 1.2)
+    } else {
+      await shot(finding.sourceUrl, seen)
+    }
+    if (finding.closes) {
+      label('What closes it')
+      paragraph(finding.closes, 10, ink, 1.2)
+    }
+    if (finding.service) paragraph(`Expertise needed: ${finding.service}`, 8.5, muted, 2.4)
+    rule()
+  }
+
+  const summary = summarise(report)
+  const counts = scanCounts(report)
+  const buyer = report.buyerView.map(readBuyerPoint)
+  const gaps = report.gaps.map(readGap)
+  const limits = [...buyer, ...gaps].filter((finding) => finding.limit)
+  const findings = [...buyer, ...gaps].filter((finding) => !finding.limit)
+  const actions = readActions(report)
+  const seen = uniqueScreenshots(report)
+  const shotSeen = new Set<string>()
 
   // Cover
   doc.setFont('helvetica', 'normal')
@@ -132,8 +198,7 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(22)
   doc.setTextColor(...ink)
-  const titleLines = doc.splitTextToSize(scan.businessName, CONTENT_W) as string[]
-  for (const lineText of titleLines) {
+  for (const lineText of doc.splitTextToSize(scan.businessName, CONTENT_W) as string[]) {
     doc.text(lineText, MARGIN, y)
     y += 9
   }
@@ -148,63 +213,87 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     muted,
     2,
   )
-  const counts = scanCounts(report)
+
+  // The situation in half a minute
+  heading('The situation in half a minute', 'Counts and the first three moves, read from the findings below.')
+  paragraph(report.business.whatItIs || 'Not known from the site.')
+  paragraph(`Who it is for: ${report.business.audience || 'not known from the site'}`, 9.5, muted, 2)
   paragraph(
-    `${counts.pages} pages read · ${counts.failing} broken · ${counts.passing} fine · ${counts.unknown} not known`,
-    9,
-    muted,
-    2,
+    `${summary.critical} critical · ${summary.improvements} need improvement · ${summary.opportunities} opportunities · ${summary.positive} checks passing`,
+    10,
+    ink,
+    1.2,
   )
+  paragraph(
+    `${counts.passing} of ${report.checks.length} checks pass, ${counts.failing} are broken${
+      counts.unknown > 0 ? `, ${counts.unknown} could not be read` : ''
+    }.`,
+    10,
+    ink,
+    1.6,
+  )
+  const critical = findings.filter((finding) => finding.status === 'critical')
+  if (critical.length > 0) paragraph(`Most serious: ${critical[0].title}.`, 10, ink, 1.6)
+  if (summary.top.length > 0) {
+    label('First three moves')
+    for (const step of summary.top) {
+      paragraph(`${step.order}. ${step.text}`, 10, ink, 1.2, 'normal', true)
+    }
+  }
+  paragraph(modelSummary(report), 8.5, muted, 2)
   rule()
 
-  // What this business is
-  heading('What this business is', 'In its own words where the site has them.')
-  paragraph(report.business.whatItIs)
-  paragraph('Who it is for', 9.5, ink, 0.8, 'bold')
-  paragraph(report.business.audience)
-  paragraph(modelSummary(report), 8.5, muted, 2)
-
-  // Buyer view
-  heading('What a buyer sees in the first ten minutes', 'In the order a buyer meets it, each point with the page it came from.')
-  const seenBuyer = new Set<string>()
-  for (const [index, point] of report.buyerView.entries()) {
-    paragraph(`${index + 1}. ${point.text}`, 10.5, ink, 1.6, 'normal', true)
-    source(point.sourceUrl, point.quote)
-    await shot(point.sourceUrl, seenBuyer)
-  }
-
-  // Gaps
-  heading('The gaps, and what closes each one', 'One gap per line, with the page that shows it.')
-  const seenGaps = new Set<string>()
-  if (report.gaps.length === 0) {
-    paragraph('No gap was found in what could be read. That is not the same as a clean site.')
-  }
-  for (const [index, gap] of report.gaps.entries()) {
-    paragraph(`${index + 1}. ${gap.gap}`, 10.5, ink, 1.6, 'normal', true)
-    paragraph(`What closes it: ${gap.closes}`, 10, ink, 1)
-    source(gap.sourceUrl, gap.quote)
-    await shot(gap.sourceUrl, seenGaps)
+  // Findings, grouped by the expertise each one needs
+  heading('Findings', 'Grouped by the expertise each one needs. Every finding names the page it came from.')
+  const groups = new Map<string, { finding: Finding; number: number }[]>()
+  findings.forEach((finding, index) => {
+    const key = finding.service || 'Site, content and clarity'
+    const list = groups.get(key) ?? []
+    list.push({ finding, number: index + 1 })
+    groups.set(key, list)
+  })
+  for (const [title, items] of groups) {
+    heading(title)
+    for (const item of items) {
+      const drawnAt = item.finding.sourceUrl ? seen.get(item.finding.sourceUrl) : undefined
+      const repeatOf = drawnAt !== undefined && drawnAt !== item.number ? drawnAt : null
+      await findingBlock(item.finding, item.number, shotSeen, repeatOf)
+    }
   }
 
   // Actions
   heading('What to do, in this order', 'One step per line. Nothing here needs a decision first.')
-  for (const action of report.actions) {
-    paragraph(`${action.order}. ${action.text}`, 10.5, ink, 1.6, 'normal', true)
+  for (const action of actions) {
+    paragraph(`${action.order}. ${action.text}`, 10.5, ink, 0.8, 'normal', true)
+    if (action.band) paragraph(action.band, 8, muted, 0.8)
     source(action.sourceUrl)
+  }
+
+  // Limits
+  if (limits.length > 0) {
+    heading('What this reading does not cover', 'Limits of this scan, not faults in the business.')
+    for (const limit of limits) {
+      paragraph(`${statusWord.unknown}: ${limit.observed}`, 9.5, ink, 1.2)
+    }
   }
 
   // Method
   heading('How this was read', 'Every check, including the ones that passed, so the report can be argued with.')
   for (const check of report.checks) {
-    const label = check.state === 'pass' ? 'Fine' : check.state === 'fail' ? 'Broken' : 'Not known'
-    paragraph(`${check.label}: ${check.detail} (${label})`, 9.5, ink, 1)
+    paragraph(`${check.label}: ${check.detail} (${statusWord[checkStatus[check.state]]})`, 9.5, ink, 1)
   }
   paragraph('Pages read', 9.5, ink, 1, 'bold')
   for (const page of report.pages) {
-    paragraph(`${evidenceLabel(page.url)} · ${page.status ?? 'no response'} · ${page.words} words`, 8.5, muted, 0.6)
+    paragraph(
+      `${evidenceLabel(page.url)} · ${page.status ?? 'no response'} · ${page.words} words${
+        page.screenshotUrl ? '' : ' · screenshot did not render'
+      }`,
+      8.5,
+      muted,
+      0.6,
+    )
   }
 
-  // Page numbers
   const total = doc.getNumberOfPages()
   for (let index = 1; index <= total; index += 1) {
     doc.setPage(index)
