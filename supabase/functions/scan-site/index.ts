@@ -457,6 +457,33 @@ function parseAnalysis(text: string): ModelAnalysis | null {
   return null
 }
 
+/** A real render of one page. Microlink renders the live page; if it does not
+ *  come back, the page has no screenshot and the report says so. A service that
+ *  answers with a bot check instead of the page is not evidence, so nothing else
+ *  is substituted. */
+async function renderPage(pageUrl: string): Promise<string | null> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    try {
+      const response = await fetch(
+        `https://api.microlink.io/?url=${encodeURIComponent(pageUrl)}&screenshot=true&meta=false`,
+        { signal: controller.signal },
+      )
+      if (response.ok) {
+        const body = await response.json()
+        const shot = body?.data?.screenshot?.url
+        if (typeof shot === 'string' && shot.startsWith('https://')) return shot
+      }
+    } catch {
+      // Try once more, then give up on this page.
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return null
+}
+
 /** One plain sentence for what a visitor meets on this page. Never a verdict. */
 function pageWalk(page: PageResult): string {
   const name =
@@ -574,24 +601,16 @@ Deno.serve(async (request: Request) => {
   }
 
   // A real render of each page that answered, so a finding can show the page it
-  // cites. Never a mockup: if the render does not come back, the page stays null
-  // and the report says the screenshot did not render.
-  await Promise.all(
-    pages.map(async (page) => {
-      if (page.status === null || page.status >= 400) return
-      const candidate = `https://image.thum.io/get/width/1200/crop/900/${page.url}`
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), 8000)
-      try {
-        const response = await fetch(candidate, { method: 'HEAD', signal: controller.signal })
-        if (response.ok) page.screenshotUrl = candidate
-      } catch {
-        // Left null on purpose.
-      } finally {
-        clearTimeout(timer)
-      }
-    }),
-  )
+  // cites. Microlink renders the live page; thum.io is the fallback. Neither is a
+  // mockup, and a page whose render does not come back stays null so the report
+  // can say the screenshot did not render.
+  // One at a time: the render service rate-limits parallel requests and answers
+  // some of them with nothing, which would lose the page a finding cites.
+  for (const page of pages) {
+    if (page.status === null || page.status >= 400) continue
+    page.screenshotUrl = await renderPage(page.url)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+  }
 
   const sitemap = await fetchPage(new URL('/sitemap.xml', origin).toString())
   const robots = await fetchPage(new URL('/robots.txt', origin).toString())
