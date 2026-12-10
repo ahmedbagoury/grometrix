@@ -3,7 +3,7 @@ import { ExternalLink } from 'lucide-react'
 import { cn } from '@/lib/cn'
 import { Badge } from '@/components/ui/Badge'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
-import { evidenceLabel, modelSummary, pageFor, type ScanReport } from '@/domain/scan'
+import { evidenceLabel, modelSummary, pageFor, scanCounts, type ScanReport } from '@/domain/scan'
 import {
   checkStatus,
   readActions,
@@ -180,6 +180,7 @@ export function ReportBody({ report }: { report: ScanReport }) {
   const findings = [...buyer, ...gaps].filter((finding) => !finding.limit)
   const groups = groupFindings(findings)
   const criticalFindings = findings.filter((finding) => finding.status === 'critical')
+  const counts = scanCounts(report)
 
   return (
     <div className="space-y-6">
@@ -187,7 +188,13 @@ export function ReportBody({ report }: { report: ScanReport }) {
       <Card>
         <CardHeader title="The situation in half a minute" description="Counts and the first three moves, read from the findings below." />
         <CardBody className="space-y-5">
-          <p className="max-w-[62rem] text-body text-ink">{report.business.whatItIs || 'Not known from the site.'}</p>
+          <div>
+            <p className="max-w-[62rem] text-body text-ink">{report.business.whatItIs || 'Not known from the site.'}</p>
+            <p className="mt-2 text-meta text-muted">
+              <span className="font-medium text-ink">Who it is for: </span>
+              {report.business.audience || 'not known from the site'}
+            </p>
+          </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               { label: 'Critical issues', value: summary.critical, status: 'critical' as StatusKey },
@@ -197,11 +204,17 @@ export function ReportBody({ report }: { report: ScanReport }) {
             ].map((tile) => (
               <div key={tile.label} className="rounded-card border border-line bg-canvas px-3 py-3">
                 <p className="text-kpi leading-none text-ink">{tile.value}</p>
-                <p className="mt-1 text-micro text-muted">{tile.label}</p>
-                <StatusPill status={tile.status} className="mt-2" />
+                <p className="mt-1 flex items-center gap-1.5 text-micro text-muted">
+                  <span aria-hidden>{statusMark[tile.status]}</span>
+                  {tile.label}
+                </p>
               </div>
             ))}
           </div>
+          <p className="text-body text-ink">
+            {counts.passing} of {report.checks.length} checks pass, {counts.failing} are broken
+            {counts.unknown > 0 ? `, ${counts.unknown} could not be read` : ''}.
+          </p>
           {criticalFindings.length > 0 ? (
             <p className="text-body text-ink">
               <span className="font-medium">Most serious: </span>
@@ -222,17 +235,6 @@ export function ReportBody({ report }: { report: ScanReport }) {
             </div>
           ) : null}
           <p className="text-micro text-muted">{modelSummary(report)}</p>
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader title="What this business is" description="In its own words where the site has them." />
-        <CardBody className="space-y-3">
-          <p className="text-body text-ink">{report.business.whatItIs || 'Not known from the site.'}</p>
-          <div>
-            <p className="text-micro font-medium uppercase tracking-wide text-muted">Who it is for</p>
-            <p className="mt-1 text-body text-ink">{report.business.audience || 'Not known from the site.'}</p>
-          </div>
         </CardBody>
       </Card>
 
