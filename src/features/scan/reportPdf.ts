@@ -50,12 +50,24 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     }
   }
 
-  const paragraph = (text: string, size = 10.5, color = ink, gap = 1.6, style: 'normal' | 'bold' = 'normal') => {
+  const paragraph = (
+    text: string,
+    size = 10.5,
+    color = ink,
+    gap = 1.6,
+    style: 'normal' | 'bold' = 'normal',
+    keepTogether = false,
+  ) => {
     doc.setFont('helvetica', style)
     doc.setFontSize(size)
     doc.setTextColor(...color)
     const lines = doc.splitTextToSize(text, CONTENT_W) as string[]
     const step = size * 0.52
+    // A numbered point that would break mid-sentence moves to the next page instead.
+    if (keepTogether && lines.length * step + gap < BOTTOM - MARGIN && y + lines.length * step + gap > BOTTOM) {
+      doc.addPage()
+      y = MARGIN
+    }
     for (const piece of lines) {
       ensure(step + gap)
       doc.text(piece, MARGIN, y)
@@ -156,7 +168,7 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
   heading('What a buyer sees in the first ten minutes', 'In the order a buyer meets it, each point with the page it came from.')
   const seenBuyer = new Set<string>()
   for (const [index, point] of report.buyerView.entries()) {
-    paragraph(`${index + 1}. ${point.text}`)
+    paragraph(`${index + 1}. ${point.text}`, 10.5, ink, 1.6, 'normal', true)
     source(point.sourceUrl, point.quote)
     await shot(point.sourceUrl, seenBuyer)
   }
@@ -168,7 +180,7 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
     paragraph('No gap was found in what could be read. That is not the same as a clean site.')
   }
   for (const [index, gap] of report.gaps.entries()) {
-    paragraph(`${index + 1}. ${gap.gap}`)
+    paragraph(`${index + 1}. ${gap.gap}`, 10.5, ink, 1.6, 'normal', true)
     paragraph(`What closes it: ${gap.closes}`, 10, ink, 1)
     source(gap.sourceUrl, gap.quote)
     await shot(gap.sourceUrl, seenGaps)
@@ -177,7 +189,7 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
   // Actions
   heading('What to do, in this order', 'One step per line. Nothing here needs a decision first.')
   for (const action of report.actions) {
-    paragraph(`${action.order}. ${action.text}`)
+    paragraph(`${action.order}. ${action.text}`, 10.5, ink, 1.6, 'normal', true)
     source(action.sourceUrl)
   }
 

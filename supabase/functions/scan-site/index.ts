@@ -457,11 +457,24 @@ function parseAnalysis(text: string): ModelAnalysis | null {
   return null
 }
 
-/** A real render of one page. Microlink renders the live page; if it does not
- *  come back, the page has no screenshot and the report says so. A service that
- *  answers with a bot check instead of the page is not evidence, so nothing else
- *  is substituted. */
+/** A real render of one page, from whichever renderer answers.
+ *
+ *  Order: Microlink (best fidelity, small free daily cap), then WordPress
+ *  mShots (no key), then thum.io. A renderer that answers with a bot check, a
+ *  "generating" placeholder or an error is not evidence, so it is skipped and
+ *  the page keeps no screenshot; the report then says the screenshot did not
+ *  render rather than showing a picture that is not the page. */
 async function renderPage(pageUrl: string): Promise<string | null> {
+  const microlink = await renderViaMicrolink(pageUrl)
+  if (microlink) return microlink
+  const mshots = await renderViaMshots(pageUrl)
+  if (mshots) return mshots
+  return renderViaThumIo(pageUrl)
+}
+
+/** Microlink: the cleanest render, but it rate-limits and answers ERATE when
+ *  the day's allowance is gone, which is not an error we can retry past. */
+async function renderViaMicrolink(pageUrl: string): Promise<string | null> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 20_000)
@@ -476,10 +489,58 @@ async function renderPage(pageUrl: string): Promise<string | null> {
         if (typeof shot === 'string' && shot.startsWith('https://')) return shot
       }
     } catch {
-      // Try once more, then give up on this page.
+      // Try once more, then let the next renderer have it.
     } finally {
       clearTimeout(timer)
     }
+  }
+  return null
+}
+
+/** WordPress mShots: no key, but it answers with a small gif while it works and
+ *  only becomes the page a few seconds later, so ask again until the answer is
+ *  a real render. The same URL is then the screenshot: mShots keeps the render. */
+async function renderViaMshots(pageUrl: string): Promise<string | null> {
+  const url = `https://s0.wp.com/mshots/v1/${encodeURIComponent(pageUrl)}?w=1200`
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    try {
+      const response = await fetch(url, { signal: controller.signal })
+      if (response.ok) {
+        const type = response.headers.get('content-type') ?? ''
+        const size = (await response.arrayBuffer()).byteLength
+        if (type.includes('image/jpeg') && size > 20_000) return url
+      }
+    } catch {
+      // Ask again below.
+    } finally {
+      clearTimeout(timer)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 4_000))
+  }
+  return null
+}
+
+/** thum.io: last resort. It often answers with the site's "Checking your
+ *  browser" screen instead of the page, which is not evidence, so a render is
+ *  only accepted when the image is large enough to be a real page rather than
+ *  that near-empty interstitial. */
+async function renderViaThumIo(pageUrl: string): Promise<string | null> {
+  const url = `https://image.thum.io/get/width/1200/crop/900/noanimate/${pageUrl}`
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 25_000)
+  try {
+    const response = await fetch(url, { signal: controller.signal })
+    if (response.ok) {
+      const type = response.headers.get('content-type') ?? ''
+      const size = (await response.arrayBuffer()).byteLength
+      if ((type.includes('image/png') || type.includes('image/jpeg')) && size > 60_000) return url
+    }
+  } catch {
+    // No render from this one either.
+  } finally {
+    clearTimeout(timer)
   }
   return null
 }

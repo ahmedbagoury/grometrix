@@ -1,0 +1,355 @@
+import { useState } from 'react'
+import { ExternalLink } from 'lucide-react'
+import { cn } from '@/lib/cn'
+import { Badge } from '@/components/ui/Badge'
+import { Card, CardBody, CardHeader } from '@/components/ui/Card'
+import { evidenceLabel, modelSummary, pageFor, type ScanReport } from '@/domain/scan'
+import {
+  checkStatus,
+  readActions,
+  readBuyerPoint,
+  readGap,
+  summarise,
+  uniqueScreenshots,
+  type Finding,
+  type StatusKey,
+} from './reportModel'
+
+const statusLabel: Record<StatusKey, string> = {
+  critical: 'Critical',
+  'needs-improvement': 'Needs improvement',
+  good: 'Good',
+  opportunity: 'Opportunity',
+  unknown: 'Not known',
+}
+
+const statusTone: Record<StatusKey, 'critical' | 'warning' | 'success' | 'info' | 'neutral'> = {
+  critical: 'critical',
+  'needs-improvement': 'warning',
+  good: 'success',
+  opportunity: 'info',
+  unknown: 'neutral',
+}
+
+/** Status is never carried by colour alone: the word is always there, and the
+ *  marker gives it a second, non-colour cue. */
+const statusMark: Record<StatusKey, string> = {
+  critical: '●',
+  'needs-improvement': '◐',
+  good: '✓',
+  opportunity: '◆',
+  unknown: '○',
+}
+
+export function StatusPill({ status, className }: { status: StatusKey; className?: string }) {
+  return (
+    <Badge tone={statusTone[status]} className={cn('gap-1.5 whitespace-nowrap', className)}>
+      <span aria-hidden>{statusMark[status]}</span>
+      {statusLabel[status]}
+    </Badge>
+  )
+}
+
+function Evidence({ url, quote }: { url: string | null; quote?: string }) {
+  if (!url) return <p className="mt-1.5 text-micro text-muted">No page recorded behind this point.</p>
+  return (
+    <p className="mt-1.5 text-micro text-muted">
+      <a href={url} target="_blank" rel="noreferrer" className="underline decoration-line underline-offset-2 hover:text-ink">
+        {evidenceLabel(url)}
+      </a>
+      {quote ? <span> · “{quote}”</span> : null}
+    </p>
+  )
+}
+
+/** The render of the page a finding cites, or a plain sentence when it is missing. */
+function Shot({ report, url, repeatOf }: { report: ScanReport; url: string | null; repeatOf: number | null }) {
+  const [failed, setFailed] = useState(false)
+  const page = pageFor(report, url)
+  if (!url) return null
+  if (repeatOf !== null) {
+    return <p className="mt-2 text-micro text-muted">Same page as finding {repeatOf}; its screenshot is shown there.</p>
+  }
+  if (failed || !page?.screenshotUrl) {
+    return <p className="mt-2 text-micro text-muted">The screenshot of {evidenceLabel(url)} did not render.</p>
+  }
+  return (
+    <figure className="mt-3">
+      <img
+        src={page.screenshotUrl}
+        alt={`Screenshot of ${evidenceLabel(url)}`}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="w-full rounded-card border border-line"
+      />
+      <figcaption className="mt-1.5 text-micro text-muted">Screenshot of {evidenceLabel(url)}</figcaption>
+    </figure>
+  )
+}
+
+function FindingCard({
+  finding,
+  index,
+  report,
+  repeatOf,
+}: {
+  finding: Finding
+  index: number
+  report: ScanReport
+  repeatOf: number | null
+}) {
+  return (
+    <article className="border-b border-line py-6 first:pt-0 last:border-0 last:pb-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h4 className="max-w-[46rem] text-card text-ink">
+          <span className="mr-2 text-muted">{index}.</span>
+          {finding.title}
+        </h4>
+        <div className="flex shrink-0 items-center gap-2">
+          <StatusPill status={finding.status} />
+          {finding.priority !== 'none' ? (
+            <Badge tone={finding.priority === 'critical' ? 'critical' : 'neutral'}>Priority: {finding.priority}</Badge>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mt-3 grid gap-6 lg:grid-cols-5">
+        <div className="lg:col-span-3">
+          <dl className="space-y-3">
+            <div>
+              <dt className="text-micro font-medium uppercase tracking-wide text-muted">What we observed</dt>
+              <dd className="mt-1 text-body text-ink">{finding.observed}</dd>
+            </div>
+            {finding.impact ? (
+              <div>
+                <dt className="text-micro font-medium uppercase tracking-wide text-muted">Why it matters</dt>
+                <dd className="mt-1 text-body text-ink">{finding.impact}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt className="text-micro font-medium uppercase tracking-wide text-muted">Evidence</dt>
+              <dd>
+                <Evidence url={finding.sourceUrl} quote={finding.quote} />
+              </dd>
+            </div>
+            {finding.closes ? (
+              <div>
+                <dt className="text-micro font-medium uppercase tracking-wide text-muted">What closes it</dt>
+                <dd className="mt-1 text-body text-ink">{finding.closes}</dd>
+              </div>
+            ) : null}
+            {finding.service ? (
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-micro text-muted">Expertise needed</span>
+                <Badge tone="accent">{finding.service}</Badge>
+              </div>
+            ) : null}
+          </dl>
+        </div>
+        <div className="lg:col-span-2">
+          <Shot report={report} url={finding.sourceUrl} repeatOf={repeatOf} />
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function groupFindings(findings: Finding[]): { title: string; items: { finding: Finding; number: number }[] }[] {
+  const groups = new Map<string, { finding: Finding; number: number }[]>()
+  findings.forEach((finding, index) => {
+    const key = finding.service || 'Site, content and clarity'
+    const list = groups.get(key) ?? []
+    list.push({ finding, number: index + 1 })
+    groups.set(key, list)
+  })
+  return [...groups.entries()].map(([title, items]) => ({ title, items }))
+}
+
+/**
+ * The report body, shared by the consultant's view and the client's link, so
+ * both read the same way. Nothing here adds a claim the report did not make:
+ * every part is the scanner's own sentence, split for reading.
+ */
+export function ReportBody({ report }: { report: ScanReport }) {
+  const summary = summarise(report)
+  const actions = readActions(report)
+  const shots = uniqueScreenshots(report)
+  const buyer = report.buyerView.map(readBuyerPoint)
+  const gaps = report.gaps.map(readGap)
+  const limits = [...buyer, ...gaps].filter((finding) => finding.limit)
+  const findings = [...buyer, ...gaps].filter((finding) => !finding.limit)
+  const groups = groupFindings(findings)
+  const criticalFindings = findings.filter((finding) => finding.status === 'critical')
+
+  return (
+    <div className="space-y-6">
+      {/* Executive summary: the situation in half a minute. */}
+      <Card>
+        <CardHeader title="The situation in half a minute" description="Counts and the first three moves, read from the findings below." />
+        <CardBody className="space-y-5">
+          <p className="max-w-[62rem] text-body text-ink">{report.business.whatItIs || 'Not known from the site.'}</p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: 'Critical issues', value: summary.critical, status: 'critical' as StatusKey },
+              { label: 'Need improvement', value: summary.improvements, status: 'needs-improvement' as StatusKey },
+              { label: 'Opportunities', value: summary.opportunities, status: 'opportunity' as StatusKey },
+              { label: 'Checks passing', value: summary.positive, status: 'good' as StatusKey },
+            ].map((tile) => (
+              <div key={tile.label} className="rounded-card border border-line bg-canvas px-3 py-3">
+                <p className="text-kpi leading-none text-ink">{tile.value}</p>
+                <p className="mt-1 text-micro text-muted">{tile.label}</p>
+                <StatusPill status={tile.status} className="mt-2" />
+              </div>
+            ))}
+          </div>
+          {criticalFindings.length > 0 ? (
+            <p className="text-body text-ink">
+              <span className="font-medium">Most serious: </span>
+              {criticalFindings[0].title}.
+            </p>
+          ) : null}
+          {summary.top.length > 0 ? (
+            <div>
+              <p className="text-micro font-medium uppercase tracking-wide text-muted">First three moves</p>
+              <ol className="mt-2 space-y-2">
+                {summary.top.map((step) => (
+                  <li key={`${step.order}-${step.text}`} className="flex gap-3">
+                    <StatusPill status={step.status} className="shrink-0" />
+                    <span className="text-body text-ink">{step.text}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ) : null}
+          <p className="text-micro text-muted">{modelSummary(report)}</p>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title="What this business is" description="In its own words where the site has them." />
+        <CardBody className="space-y-3">
+          <p className="text-body text-ink">{report.business.whatItIs || 'Not known from the site.'}</p>
+          <div>
+            <p className="text-micro font-medium uppercase tracking-wide text-muted">Who it is for</p>
+            <p className="mt-1 text-body text-ink">{report.business.audience || 'Not known from the site.'}</p>
+          </div>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Findings"
+          description="Grouped by the expertise each one needs. Every finding names the page it came from."
+          action={
+            <span className="text-micro text-muted">
+              {findings.length} findings · {report.pages.length} pages read
+            </span>
+          }
+        />
+        <CardBody>
+          {findings.length === 0 ? (
+            <p className="text-body text-muted">No finding was recorded. That is not the same as a clean site.</p>
+          ) : (
+            <div className="space-y-8">
+              {groups.map((group) => (
+                <section key={group.title}>
+                  <div className="mb-3 flex items-center gap-3">
+                    <h3 className="text-section text-ink">{group.title}</h3>
+                    <span className="h-px flex-1 bg-line" aria-hidden />
+                    <span className="text-micro text-muted">{group.items.length}</span>
+                  </div>
+                  {group.items.map(({ finding, number }) => (
+                    <FindingCard
+                      key={finding.id}
+                      finding={finding}
+                      index={number}
+                      report={report}
+                      repeatOf={shots.get(finding.sourceUrl ?? '') !== undefined && shots.get(finding.sourceUrl ?? '') !== number
+                        ? (shots.get(finding.sourceUrl ?? '') as number)
+                        : null}
+                    />
+                  ))}
+                </section>
+              ))}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title="What to do, in this order" description="One step per line. Nothing here needs a decision first." />
+        <CardBody>
+          <ol className="space-y-4">
+            {actions.map((action) => (
+              <li key={`${action.order}-${action.text}`} className="flex gap-3">
+                <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent-soft text-micro font-medium text-accent-ink">
+                  {action.order}
+                </span>
+                <div>
+                  <p className="text-body text-ink">{action.text}</p>
+                  {action.band ? <p className="mt-0.5 text-micro text-muted">{action.band}</p> : null}
+                  {action.sourceUrl ? <Evidence url={action.sourceUrl} /> : null}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </CardBody>
+      </Card>
+
+      {limits.length > 0 ? (
+        <Card>
+          <CardHeader
+            title="What this reading does not cover"
+            description="Limits of this scan, not faults in the business. Kept separate so they are not read as findings."
+          />
+          <CardBody>
+            <ul className="space-y-3">
+              {limits.map((limit) => (
+                <li key={limit.id} className="flex gap-3">
+                  <StatusPill status="unknown" className="shrink-0" />
+                  <span className="text-body text-ink">{limit.observed}</span>
+                </li>
+              ))}
+            </ul>
+          </CardBody>
+        </Card>
+      ) : null}
+
+      <Card>
+        <CardHeader
+          title="How this was read"
+          description="Every check, including the ones that passed, so the report can be argued with."
+        />
+        <CardBody>
+          <ul className="divide-y divide-line">
+            {report.checks.map((check) => (
+              <li key={check.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <p className="text-meta font-medium text-ink">{check.label}</p>
+                  <p className="text-micro text-muted">{check.detail}</p>
+                </div>
+                <StatusPill status={checkStatus[check.state]} />
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 border-t border-line pt-3">
+            <p className="text-meta font-medium text-ink">Pages read</p>
+            <ul className="mt-1 space-y-1">
+              {report.pages.map((page) => (
+                <li key={page.url} className="text-micro text-muted">
+                  <a href={page.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink">
+                    {evidenceLabel(page.url)} <ExternalLink size={11} aria-hidden />
+                  </a>
+                  {' · '}
+                  {page.status ?? 'no response'} · {page.words} words
+                  {page.prices.length > 0 ? ` · ${page.prices.length} prices` : ''}
+                  {page.screenshotUrl ? '' : ' · screenshot did not render'}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </CardBody>
+      </Card>
+    </div>
+  )
+}

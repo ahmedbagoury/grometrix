@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ReportBody } from './ReportBody'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Copy, ExternalLink, Link2, Trash2 } from 'lucide-react'
 import { useSession } from '@/app/session'
@@ -7,71 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader, PageHeader } from '@/components/ui/Card'
 import { LoadingBlock } from '@/components/ui/States'
 import { useToast } from '@/components/ui/Toast'
-import {
-  evidenceLabel,
-  isUnknown,
-  makeShareSlug,
-  pageFor,
-  modelSummary,
-  scanCounts,
-  type ScanCheck,
-  type ScanReport,
-  type SiteScan,
-} from '@/domain/scan'
-
-const stateTone: Record<ScanCheck['state'], 'success' | 'critical' | 'neutral'> = {
-  pass: 'success',
-  fail: 'critical',
-  unknown: 'neutral',
-}
-
-const stateLabel: Record<ScanCheck['state'], string> = {
-  pass: 'Fine',
-  fail: 'Broken',
-  unknown: 'Not known',
-}
-
-
-/** The real render of the page a finding cites. Never a placeholder: if the render
- *  did not come back, the item says so. */
-function PageShot({ report, url, size = 'md' }: { report: ScanReport; url: string | null; size?: 'sm' | 'md' }) {
-  const [failed, setFailed] = useState(false)
-  const page = pageFor(report, url)
-  if (!url || !page) return null
-  if (failed || !page.screenshotUrl) {
-    return <p className="mt-2 text-micro text-muted">The screenshot of {evidenceLabel(url)} did not render.</p>
-  }
-  return (
-    <figure className="mt-3">
-      <a href={page.screenshotUrl} target="_blank" rel="noreferrer">
-        <img
-          src={page.screenshotUrl}
-          alt={`Screenshot of ${evidenceLabel(url)}`}
-          loading="lazy"
-          onError={() => setFailed(true)}
-          className={`w-full rounded-card border border-line ${size === 'sm' ? 'max-w-[220px]' : 'max-w-md'}`}
-        />
-      </a>
-      <figcaption className="mt-1 text-micro text-muted">Screenshot of {evidenceLabel(url)}</figcaption>
-    </figure>
-  )
-}
-
-function Evidence({ url, quote }: { url: string | null; quote?: string }) {
-  if (!url && !quote) return <p className="mt-1 text-micro text-muted">No page behind this point.</p>
-  return (
-    <p className="mt-1 text-micro text-muted">
-      {url ? (
-        <a href={url} target="_blank" rel="noreferrer" className="underline decoration-line underline-offset-2 hover:text-ink">
-          {evidenceLabel(url)}
-        </a>
-      ) : (
-        'No page recorded'
-      )}
-      {quote ? <span className="text-muted"> · "{quote}"</span> : null}
-    </p>
-  )
-}
+import { evidenceLabel, isUnknown, makeShareSlug, scanCounts, type ScanReport, type SiteScan } from '@/domain/scan'
 
 /**
  * The report page: the Tova structure, in the app.
@@ -112,7 +49,7 @@ export function ScanReportPage() {
   if (loading) return <LoadingBlock rows={6} />
   if (!scan) {
     return (
-      <div className="mx-auto max-w-3xl">
+      <div className="mx-auto max-w-5xl">
         <PageHeader title="Report not found" description="This report is not on this project, or it was deleted." />
         <Button variant="secondary" icon={<ArrowLeft size={16} aria-hidden />} onClick={() => navigate('/scan')}>
           Read another site
@@ -283,132 +220,7 @@ export function ScanReportPage() {
         </CardBody>
       </Card>
 
-      <Card className="mb-6">
-        <CardHeader title="What this business is" description="In its own words where the site has them." />
-        <CardBody className="space-y-3">
-          <p className="text-body text-ink">{report.business.whatItIs || 'Not known from the site.'}</p>
-          <div>
-            <p className="text-meta font-medium text-ink">Who it is for</p>
-            <p className={isUnknown(report.business.audience) ? 'text-body text-muted' : 'text-body text-ink'}>
-              {report.business.audience || 'Not known from the site.'}
-            </p>
-          </div>
-          <p className="text-micro text-muted">{modelSummary(report)}</p>
-        </CardBody>
-      </Card>
-
-      <Card className="mb-6">
-        <CardHeader
-          title="What a buyer sees in the first ten minutes"
-          description="In the order a buyer meets it, each point with the page it came from."
-        />
-        <CardBody>
-          <ol className="space-y-4">
-            {report.buyerView.map((point, index) => (
-              <li key={`${point.text}-${index}`} className="flex gap-3">
-                <span className="mt-0.5 w-5 shrink-0 text-meta font-medium text-muted">{index + 1}</span>
-                <div>
-                  <p className="text-body text-ink">{point.text}</p>
-                  <Evidence url={point.sourceUrl} quote={point.quote} />
-                  <PageShot report={report} url={point.sourceUrl} size="sm" />
-                </div>
-              </li>
-            ))}
-          </ol>
-        </CardBody>
-      </Card>
-
-      <Card className="mb-6">
-        <CardHeader title="The gaps, and what closes each one" description="One gap per line, with the page that shows it." />
-        <CardBody>
-          {report.gaps.length === 0 ? (
-            <p className="text-body text-muted">No gap was found in what could be read. That is not the same as a clean site.</p>
-          ) : (
-            <ol className="space-y-5">
-              {report.gaps.map((gap, index) => (
-                <li key={`${gap.gap}-${index}`} className="border-b border-line pb-4 last:border-0 last:pb-0">
-                  <div className="flex gap-3">
-                    <span className="mt-0.5 w-5 shrink-0 text-meta font-medium text-muted">{index + 1}</span>
-                    <div>
-                      <p className="text-body text-ink">{gap.gap}</p>
-                      <p className="mt-1 text-body text-muted">
-                        <span className="font-medium text-ink">What closes it: </span>
-                        {gap.closes}
-                      </p>
-                      <Evidence url={gap.sourceUrl} quote={gap.quote} />
-                      <PageShot report={report} url={gap.sourceUrl} />
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </CardBody>
-      </Card>
-
-      <Card className="mb-6">
-        <CardHeader title="What to do, in this order" description="One step per line. Nothing here needs a decision first." />
-        <CardBody>
-          <ol className="space-y-3">
-            {report.actions.map((action) => (
-              <li key={`${action.order}-${action.text}`} className="flex gap-3">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-micro font-medium text-accent-ink">
-                  {action.order}
-                </span>
-                <div>
-                  <p className="text-body text-ink">{action.text}</p>
-                  {action.sourceUrl ? <Evidence url={action.sourceUrl} /> : null}
-                </div>
-              </li>
-            ))}
-          </ol>
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader
-          title="How this was read"
-          description="Every check, including the ones that passed, so the report can be argued with."
-        />
-        <CardBody>
-          <ul className="divide-y divide-line">
-            {report.checks.map((check) => (
-              <li key={check.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
-                <div className="min-w-0">
-                  <p className="text-meta font-medium text-ink">{check.label}</p>
-                  <p className="text-micro text-muted">{check.detail}</p>
-                </div>
-                <Badge tone={stateTone[check.state]}>{stateLabel[check.state]}</Badge>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4 border-t border-line pt-3">
-            <p className="text-meta font-medium text-ink">Pages read</p>
-            <ul className="mt-1 space-y-1">
-              {report.pages.map((page) => (
-                <li key={page.url} className="text-micro text-muted">
-                  <a href={page.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-ink">
-                    {evidenceLabel(page.url)} <ExternalLink size={11} aria-hidden />
-                  </a>
-                  {' · '}
-                  {page.status ?? 'no response'} · {page.words} words
-                  {page.prices.length > 0 ? ` · ${page.prices.length} prices` : ''}
-                  {page.screenshotUrl ? (
-                    <img
-                      src={page.screenshotUrl}
-                      alt={`Screenshot of ${evidenceLabel(page.url)}`}
-                      loading="lazy"
-                      className="mt-2 block w-full max-w-[220px] rounded-card border border-line"
-                    />
-                  ) : (
-                    <span> · screenshot did not render</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </CardBody>
-      </Card>
+      <ReportBody report={report} />
     </div>
   )
 }
