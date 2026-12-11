@@ -566,6 +566,9 @@ export function buildStructured(input: StructureInput): { report: StructuredRepo
     })),
     comparison: [],
     limitations: [
+      ...(input.modelUsed
+        ? []
+        : ['The written reading did not run for this scan: what is below is what the checks measured, not an assessment of the business.']),
       'Page renders are taken by a third-party service (Microlink, WordPress mShots, thum.io) and are not a visual inspection by this tool.',
       'No page was rendered on a phone: mobile layout was not measured.',
       'Competitor research was not run in this pass, so no comparison is claimed.',

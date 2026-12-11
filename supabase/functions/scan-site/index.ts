@@ -832,10 +832,22 @@ const FALLBACK_MODELS = [
 const GROQ_MODELS = ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b']
 
 /** How long the whole reading may take before the report falls back to checks only. */
-const READING_BUDGET_MS = 20_000
+/** The free tiers answer 429 with the reason inside the body. Reading it is how a
+ *  scan knows the difference between "this model is busy" and "the day's quota is
+ *  gone", which are two different things to tell a client. */
+function quotaOf(note: string): { limited: boolean; reset: string | null; detail: string } {
+  const text = note ?? ''
+  const limited = /429|rate limit|quota|tokens per day|TPD/i.test(text)
+  const reset = /try again in ([0-9hms\.]+)/i.exec(text)?.[1] ?? null
+  const detail = text.replace(/^The model answered \d+:\s*/i, '').slice(0, 200)
+  return { limited, reset, detail }
+}
 
-/** One model call may not take longer than this, so a silent model cannot eat the budget. */
-const MODEL_CALL_MS = 12_000
+const READING_BUDGET_MS = 75_000
+
+/** One model call may not take longer than this, so a silent model cannot eat the budget.
+ *  A free model that has to read six pages needs more than twelve seconds. */
+const MODEL_CALL_MS = 30_000
 
 /** A finding that opens with our label instead of an observation is a failed
  *  reading: it is the taxonomy leaking into a sentence a client reads. */
@@ -891,24 +903,31 @@ async function readReport(
   const started = Date.now()
   let rescued = 0
   for (const entry of chain) {
-    const left = READING_BUDGET_MS - (Date.now() - started)
-    if (left < 4_000) {
-      log.push({ provider: entry.provider, model: entry.model, attempt: 1, ok: false, repaired: false, note: 'the reading ran out of time' })
-      break
-    }
     const key = entry.provider === 'groq' ? keys.groq : keys.openrouter
-    const result = await callModel(entry.model, key, payload, Math.min(left, MODEL_CALL_MS), entry.provider)
-    const ok = usableAnalysis(result.analysis)
-    if (ok && result.repaired) rescued += 1
-    log.push({
-      provider: entry.provider,
-      model: entry.model,
-      attempt: 1,
-      ok,
-      repaired: result.repaired,
-      note: ok ? '' : result.note || 'the answer was not usable JSON',
-    })
-    if (ok) return { analysis: result.analysis, model: entry.model, attempts: log.length, rescued, log }
+    // Twice per model: a free model answers nothing often enough that one
+    // timeout is not evidence the model is unavailable. A quota refusal is the
+    // one failure not worth repeating - the day is used up, not the minute.
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      const left = READING_BUDGET_MS - (Date.now() - started)
+      if (left < 6_000) {
+        log.push({ provider: entry.provider, model: entry.model, attempt, ok: false, repaired: false, note: 'the reading ran out of time' })
+        return { analysis: null, model: chain.length > 0 ? chain[0].model : '', attempts: log.length, rescued, log }
+      }
+      const result = await callModel(entry.model, key, payload, Math.min(left, MODEL_CALL_MS), entry.provider)
+      const ok = usableAnalysis(result.analysis)
+      const note = ok ? '' : result.note || 'the answer was not usable JSON'
+      if (ok && result.repaired) rescued += 1
+      log.push({
+        provider: entry.provider,
+        model: entry.model,
+        attempt,
+        ok,
+        repaired: result.repaired,
+        note,
+      })
+      if (ok) return { analysis: result.analysis, model: entry.model, attempts: log.length, rescued, log }
+      if (quotaOf(note).limited) break
+    }
   }
   return { analysis: null, model: chain.length > 0 ? chain[0].model : '', attempts: log.length, rescued, log }
 }
@@ -1532,6 +1551,12 @@ Deno.serve(async (request: Request) => {
   }
 
   const modelUsed = Boolean(apiKey || groqKey) && !deterministic && modelNote === ''
+  // Every model that was tried refused for the day, rather than failing on this
+  // one request: the scan is held instead of being dressed up as finished.
+  // Two models refusing for quota is the ceiling, not one flaky model: the scan
+  // is then held for a retry after the reset instead of being called finished.
+  const quotaHits = readingLog.filter((entry) => quotaOf(entry.note).limited).length
+  const quotaGone = !modelUsed && !deterministic && quotaHits >= 2
   const fetchedAt = new Date().toISOString()
   // The class was read from the pages; it decides which checks ran and it is part
   // of the structured record, because a report about a restaurant and a report
@@ -1577,6 +1602,24 @@ Deno.serve(async (request: Request) => {
       id: modelUsed ? readingModel || model : model,
       name: modelUsed ? readingModel || model : null,
       mode: modelUsed ? 'ready' : deterministic ? 'off' : 'pending',
+      /** True when every model refused for the day: the scan is held, not finished. */
+      queued: quotaGone,
+      /** What the report says at the top of the written sections, in plain words. */
+      readingLine: modelUsed
+        ? ''
+        : deterministic
+          ? ''
+          : quotaGone
+            ? 'The written reading did not run for this scan: the free models are out of quota for today. This report is the mechanical checks only and the scan is held until the quota resets.'
+            : 'The written reading did not run for this scan. This report is the mechanical checks only.',
+      /** Where the ceiling is, model by model, so the next scan can be planned. */
+      quota: readingLog.map((entry) => ({
+        provider: entry.provider,
+        model: entry.model,
+        attempt: entry.attempt,
+        ok: entry.ok,
+        ...quotaOf(entry.note),
+      })),
       attempts: readingAttempts,
       rescued: readingRescued,
       budgetMs: READING_BUDGET_MS,
