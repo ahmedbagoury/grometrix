@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import {
   BRAND_LINE,
-  INCOMPLETE_LINE,
+  incompleteLine,
   evidenceLabel,
   modelSummary,
   pageFor,
@@ -231,7 +231,7 @@ export async function buildReportPdf(scan: SharedScan): Promise<Blob> {
   // A report whose written reading failed is marked on the cover, in the PDF a
   // client may keep and forward, so it can never pass for a finished one.
   if (readingIncomplete(report)) {
-    const lines = doc.splitTextToSize(INCOMPLETE_LINE, CONTENT_W - 10) as string[]
+    const lines = doc.splitTextToSize(incompleteLine(report), CONTENT_W - 10) as string[]
     const boxH = 13 + lines.length * 4.6
     doc.setDrawColor(217, 87, 87)
     doc.setLineWidth(0.9)

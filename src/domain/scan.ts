@@ -84,6 +84,11 @@ export interface ScanModelState {
   /** ready: a written reading is in the report. off: the report is composed from
    *  the checks on purpose. failed: a reading was wanted and did not arrive. */
   mode?: 'ready' | 'off' | 'pending' | 'failed'
+  /** What the report says at the top of the written sections, in the scanner's own
+   *  words. Empty when a reading is in the report. */
+  readingLine?: string
+  /** True when the free models were out of quota and the scan is held for a retry. */
+  queued?: boolean
 }
 
 /** One move a client can start, in the order the report argues for it. */
@@ -258,6 +263,12 @@ export function readingIncomplete(report: ScanReport): boolean {
   if (report.model?.used) return false
   // A report composed from the checks on purpose is complete, not broken.
   return report.model?.mode !== 'off'
+}
+
+/** The plain sentence a report shows when no written reading is in it. */
+export function incompleteLine(report: ScanReport): string {
+  const written = (report.model?.readingLine ?? '').trim()
+  return written || INCOMPLETE_LINE
 }
 
 export function modelSummary(report: ScanReport): string {

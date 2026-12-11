@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card, CardBody, CardHeader } from '@/components/ui/Card'
 import {
-  INCOMPLETE_LINE,
+  incompleteLine,
   evidenceLabel,
   isUnknown,
   type ScanCheck,
@@ -941,7 +941,7 @@ export function ReportBody({
             </span>
             {report.model?.mode === 'pending' ? 'Written reading being prepared' : 'Incomplete scan'}
           </p>
-          <p className="mt-1 max-w-[62rem] text-meta text-ink">{INCOMPLETE_LINE}</p>
+          <p className="mt-1 max-w-[62rem] text-meta text-ink">{incompleteLine(report)}</p>
           {onRetry ? (
             <div className="mt-3">
               <Button variant="secondary" size="sm" onClick={onRetry} loading={retrying}>

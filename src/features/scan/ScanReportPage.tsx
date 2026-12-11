@@ -183,8 +183,10 @@ export function ScanReportPage() {
         <Badge tone={report.model.used ? 'info' : report.model.mode === 'pending' ? 'warning' : 'critical'}>
           {report.model.used
             ? 'Written reading'
-            : report.model.mode === 'pending'
-              ? 'Reading being prepared'
+            : report.model.queued
+              ? 'Held · the written reading is queued for a retry'
+              : report.model.mode === 'pending'
+                ? 'Reading being prepared'
               : report.model.mode === 'off' ? 'Evidence-only reading' : 'Incomplete · written reading failed'}
         </Badge>
       </div>

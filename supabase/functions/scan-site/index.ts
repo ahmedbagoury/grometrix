@@ -1557,6 +1557,8 @@ Deno.serve(async (request: Request) => {
   // is then held for a retry after the reset instead of being called finished.
   const quotaHits = readingLog.filter((entry) => quotaOf(entry.note).limited).length
   const quotaGone = !modelUsed && !deterministic && quotaHits >= 2
+  // Held, not finished: mode stays 'pending', which is what makes the app put this
+  // scan in reading_queue, keyed by the scan row it saves.
   const fetchedAt = new Date().toISOString()
   // The class was read from the pages; it decides which checks ran and it is part
   // of the structured record, because a report about a restaurant and a report
