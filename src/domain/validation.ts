@@ -197,3 +197,82 @@ export function validateAIResponse(payload: unknown): AIValidationResult {
 
   return { findings, rejected }
 }
+
+/**
+ * The same gate, for the findings a site scan returns as records.
+ *
+ * The scanner writes its findings in the app's own field names, so this is the
+ * app's own rule applied to them: a finding with no category, no effort or no
+ * page behind it is refused here rather than rendered. A scan stored before the
+ * scanner produced records simply has none, and nothing is refused.
+ */
+export interface ScanFindingInput {
+  title?: string
+  category?: string
+  problem?: string
+  impact?: string
+  recommendation?: string
+  priority?: string
+  effort?: string
+  expectedImpact?: string
+  service?: string
+  evidenceSource?: string
+  evidence?: { url?: string; accessDate?: string; quote?: string; evidenceType?: string }[]
+}
+
+export interface ScanValidationResult {
+  findings: ValidatedAIFinding[]
+  rejected: { index: number; reason: string }[]
+}
+
+export function validateScanFindings(payload: unknown): ScanValidationResult {
+  const rejected: { index: number; reason: string }[] = []
+  const findings: ValidatedAIFinding[] = []
+  if (!Array.isArray(payload)) return { findings, rejected: [{ index: -1, reason: 'Findings are not a list.' }] }
+
+  payload.forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object') {
+      rejected.push({ index, reason: 'Entry is not an object.' })
+      return
+    }
+    const record = entry as ScanFindingInput
+    const refs = Array.isArray(record.evidence) ? record.evidence : []
+    if (refs.length === 0) {
+      rejected.push({ index, reason: 'No page behind it: a finding must cite the page it was argued from.' })
+      return
+    }
+    const missingUrl = refs.some((ref) => !ref.url)
+    if (missingUrl) {
+      rejected.push({ index, reason: 'An evidence reference has no page URL.' })
+      return
+    }
+    const missingDate = refs.some((ref) => !ref.accessDate)
+    if (missingDate) {
+      rejected.push({ index, reason: 'An evidence reference has no access date.' })
+      return
+    }
+    const quote = refs.map((ref) => (ref.quote ?? '').trim()).find((value) => value.length > 0) ?? ''
+
+    const candidate: ValidatedAIFinding = {
+      title: (record.title ?? '').trim(),
+      category: (record.category ?? '') as AuditCategoryKey,
+      problem: (record.problem ?? '').trim(),
+      evidence: quote,
+      evidenceSource: (record.evidenceSource ?? '') as EvidenceSource,
+      impact: (record.impact ?? '').trim(),
+      recommendation: (record.recommendation ?? '').trim(),
+      priority: (record.priority ?? '').toLowerCase() as Priority,
+      effort: (record.effort ?? '').toLowerCase() as Effort,
+      expectedImpact: (record.expectedImpact ?? '').trim(),
+      service: (record.service ?? '').trim(),
+    }
+    const check = validateFinding(candidate)
+    if (!check.valid) {
+      rejected.push({ index, reason: Object.values(check.errors)[0] ?? 'Invalid finding.' })
+      return
+    }
+    findings.push(candidate)
+  })
+
+  return { findings, rejected }
+}

@@ -15,6 +15,14 @@
 //    analysis needs the key.
 //
 // Nothing here invents a fact about the business: unknown stays unknown.
+//
+// The response also carries `structured`: the same reading as data (business
+// understanding, pages read, the eight-dimension assessment, findings with their
+// evidence references, limitations and recommendations), validated against the
+// app's own finding rules before it is returned. That is the record a review
+// workflow or an audit version would read; the prose is for the person.
+
+import { buildStructured } from './structure.ts'
 
 interface ScanRequest {
   url?: string
@@ -1524,11 +1532,38 @@ Deno.serve(async (request: Request) => {
   }
 
   const modelUsed = Boolean(apiKey || groqKey) && !deterministic && modelNote === ''
+  const fetchedAt = new Date().toISOString()
+  // The class was read from the pages; it decides which checks ran and it is part
+  // of the structured record, because a report about a restaurant and a report
+  // about a B2B supplier are not comparable without it.
+  const classReading = classifyBusiness(pages, allLinks)
+  const structured = buildStructured({
+    url: target.toString(),
+    finalUrl: home.url,
+    fetchedAt,
+    businessClass: classReading.klass,
+    business,
+    buyerView,
+    gaps,
+    actions,
+    checks,
+    pages,
+    competitors: competitors.map((entry) => ({
+      url: entry.url,
+      businessName: entry.businessName,
+      reached: entry.reached,
+    })),
+    modelUsed,
+    buyerCost: BUYER_COST,
+    checkPriority: CHECK_PRIORITY,
+  })
 
   return json({
     url: target.toString(),
     finalUrl: home.url,
-    fetchedAt: new Date().toISOString(),
+    fetchedAt,
+    structured: structured.report,
+    structuredRejected: structured.rejected,
     business,
     buyerView,
     gaps,
