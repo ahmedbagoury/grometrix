@@ -6,6 +6,8 @@ import {
   pageFor,
   type ScanPage,
   type ScanReport,
+  incompleteLine,
+  readingIncomplete,
 } from '@/domain/scan'
 import {
   actionPlan,
@@ -628,6 +630,15 @@ export function AuditReport({
           </nav>
         </div>
       </header>
+
+      {/* A report without its written reading is not a finished audit, and it says
+          so above everything else rather than leaving the client to infer it. */}
+      {readingIncomplete(report) ? (
+        <div className="gx-notice" role="status">
+          <strong>{t('The written reading')}</strong>
+          <span>{incompleteLine(report)}</span>
+        </div>
+      ) : null}
 
       <div className="shell">
         <aside className="spine">

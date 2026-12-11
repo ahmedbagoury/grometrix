@@ -353,3 +353,21 @@
 
 /* A quoted English line inside the Arabic edition keeps its own direction. */
 .copy-current span[dir='ltr'] { unicode-bidi: isolate; display: inline-block; }
+
+/* A scan whose written reading did not land says so before anything else. */
+.gx .gx-notice {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin: 16px 32px 0;
+  padding: 12px 16px;
+  border: 1px solid #e2e4e8;
+  border-left: 3px solid #666e79;
+  border-radius: 12px;
+  background: #fbfbf9;
+  color: #171f27;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.gx .gx-notice strong { font-weight: 600; }
