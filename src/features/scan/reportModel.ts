@@ -1,4 +1,4 @@
-import type { ScanCheck, ScanReport } from '@/domain/scan'
+import { screenshotFor, type ScanCheck, type ScanReport } from '@/domain/scan'
 
 /**
  * The report as the page reads it.
@@ -13,6 +13,27 @@ export type StatusKey = 'critical' | 'needs-improvement' | 'good' | 'opportunity
 
 export type PriorityKey = 'critical' | 'high' | 'medium' | 'low' | 'none'
 
+/**
+ * What a finding can put on the page to prove it. A structural problem has no
+ * sentence to quote: the page opens without a heading, so there is nothing to
+ * quote and the measurement is the evidence instead. A finding carries every
+ * kind it has, and the card shows all of them.
+ */
+export type EvidenceKind = 'quote' | 'measured' | 'render'
+
+export interface FindingEvidence {
+  /** Every kind of evidence this finding can show, in the order the card shows it. */
+  kinds: EvidenceKind[]
+  /** A sentence read off the page, when the scan recorded one. */
+  quote: string
+  /** A value counted on the page by a check, when one measured it. */
+  measured: string
+  /** The check that measured it, in the engine's own words. */
+  measuredBy: string
+  /** A real render of the page, when the scan kept one. */
+  renderUrl: string | null
+}
+
 export interface Finding {
   id: string
   /** The finding's own opening sentence, shortened at a word boundary. */
@@ -25,10 +46,24 @@ export interface Finding {
   status: StatusKey
   sourceUrl: string | null
   quote: string
+  evidence: FindingEvidence
   /** True when the item is a limit of this reading, not a fact about the business. */
   limit: boolean
   /** Other pages that show the same defect, when two findings were merged into one. */
   alsoSeenAt?: string[]
+}
+
+function evidenceOf(quote: string, measured: string, measuredBy: string, renderUrl: string | null): FindingEvidence {
+  const kinds: EvidenceKind[] = []
+  if (quote.trim()) kinds.push('quote')
+  if (measured.trim()) kinds.push('measured')
+  if (renderUrl) kinds.push('render')
+  return { kinds, quote: quote.trim(), measured: measured.trim(), measuredBy, renderUrl }
+}
+
+/** The evidence two merged findings carry, keeping every kind either one had. */
+function mergeEvidence(a: FindingEvidence, b: FindingEvidence): FindingEvidence {
+  return evidenceOf(a.quote || b.quote, a.measured || b.measured, a.measuredBy || b.measuredBy, a.renderUrl || b.renderUrl)
 }
 
 const LIMIT = /not captured in this version|is not captured|cannot be verified from this scan|not verified in this scan/i
@@ -74,7 +109,13 @@ function titleFrom(text: string, max = 96): string {
 }
 
 /** One gap, with its parts split out of the sentences the scanner wrote. */
-export function readGap(gap: { gap: string; closes: string; sourceUrl: string | null; quote: string }, index: number): Finding {
+export function readGap(
+  gap: { gap: string; closes: string; sourceUrl: string | null; quote: string },
+  index: number,
+  /** The check that measured the same page, when one did. Its count is the evidence. */
+  check?: ScanCheck | null,
+  renderUrl: string | null = null,
+): Finding {
   const raw = clean(gap.gap)
   const priority = readPriority(raw)
   const withoutPriority = raw.replace(/\bpriority\s*:\s*(critical|high|medium|low)\.?/i, '').trim()
@@ -97,8 +138,67 @@ export function readGap(gap: { gap: string; closes: string; sourceUrl: string | 
     status: priority === 'critical' ? 'critical' : priority === 'low' ? 'opportunity' : 'needs-improvement',
     sourceUrl: gap.sourceUrl,
     quote: gap.quote,
+    evidence: evidenceOf(gap.quote ?? '', check?.detail ?? '', check?.label ?? '', renderUrl),
     limit: LIMIT.test(raw) || LIMIT.test(closesRaw),
   }
+}
+
+/**
+ * A check that failed, as a finding in its own right.
+ *
+ * The measured value is the check's own detail, copied and not recomputed, and
+ * the fix is the check's own line. Nothing is added that the scan did not read.
+ */
+export function readCheck(check: ScanCheck, index: number, renderUrl: string | null = null): Finding {
+  const observed = clean(check.detail) || clean(check.label)
+  return {
+    id: `check-${check.id || index + 1}`,
+    title: titleFrom(observed),
+    observed,
+    impact: '',
+    closes: clean(check.closes),
+    service: '',
+    priority: 'none',
+    status: 'needs-improvement',
+    sourceUrl: check.evidenceUrl,
+    quote: '',
+    evidence: evidenceOf('', observed, clean(check.label), renderUrl),
+    limit: false,
+  }
+}
+
+/**
+ * The words a gap uses when it is talking about a given check. The check ids are
+ * the engine's own closed set, so this is a lookup rather than a guess.
+ */
+export const CHECK_TOPICS: Record<string, RegExp> = {
+  reachable: /\b(unreachable|did not answer|does not answer|could not be reached)\b/i,
+  title: /\b(page title|title tag|document title)\b/i,
+  description: /\b(meta description|search description|description tag)\b/i,
+  headline: /\b(h1|headline|headings?)\b/i,
+  staging: /\b(staging|noindex|test build)\b/i,
+  contact: /\bcontact\b/i,
+  terms: /\b(terms|privacy|allergens?)\b/i,
+  menu: /\bmenu\b/i,
+  order: /\b(order|ordering|booking|checkout|basket)\b/i,
+  prices: /\bpric/i,
+  alt: /\balt\b/i,
+  sitemap: /\bsitemap\b/i,
+  robots: /\brobots\b/i,
+}
+
+/** The failing check a gap is already talking about, when there is one. */
+export function checkBehind(
+  gap: { gap: string; sourceUrl: string | null },
+  checks: ScanCheck[],
+): ScanCheck | null {
+  for (const check of checks) {
+    if (check.state !== 'fail') continue
+    if (check.evidenceUrl && gap.sourceUrl && check.evidenceUrl !== gap.sourceUrl) continue
+    const topic = CHECK_TOPICS[check.id]
+    if (topic && topic.test(gap.gap)) return check
+  }
+  return null
 }
 
 /** One point from the walk through the site, same split. */
@@ -123,6 +223,7 @@ export function readBuyerPoint(
       priority === 'critical' ? 'critical' : priority === 'high' ? 'needs-improvement' : 'opportunity',
     sourceUrl: point.sourceUrl,
     quote: point.quote,
+    evidence: evidenceOf(point.quote ?? '', '', '', null),
     limit: LIMIT.test(raw),
   }
 }
@@ -204,6 +305,7 @@ export function mergeDuplicates(findings: Finding[]): Finding[] {
       priority: survivor.priority === 'critical' || finding.priority === 'critical' ? 'critical' : survivor.priority,
       status: survivor.status === 'critical' || finding.status === 'critical' ? 'critical' : survivor.status,
       alsoSeenAt: alsoSeenAt.size > 0 ? [...alsoSeenAt] : undefined,
+      evidence: mergeEvidence(survivor.evidence, finding.evidence),
     }
     match.finding = merged
     for (const word of words) match.words.add(word)
@@ -212,16 +314,32 @@ export function mergeDuplicates(findings: Finding[]): Finding[] {
 }
 
 /**
- * Every finding the report recorded, with nothing removed. The overlap rule is
- * a helper that points one finding at the evidence of a near-identical one; it
- * never deletes a finding that may be a separate problem.
+ * Every finding the report recorded, with nothing removed.
+ *
+ * A finding is kept when it can carry evidence: a sentence quoted from the page,
+ * a value a check measured on it, or a render of it. A failing check is never
+ * dropped for want of a quote: when no gap talks about it, the check becomes a
+ * finding and its measurement is the evidence. Anything that still cannot be
+ * evidenced is not deleted either: it is listed as a limit of the pass.
  */
 export function everyFinding(report: ScanReport): { findings: Finding[]; limits: Finding[] } {
-  const all = [...report.buyerView.map(readBuyerPoint), ...report.gaps.map(readGap)]
-  // A finding has to name a problem and a fix. An entry that only repeats what a
-  // page says is an observation, and it is not counted as a finding.
-  const real = all.filter((finding) => !finding.limit && finding.closes.trim().length > 0)
-  return { findings: real, limits: all.filter((finding) => finding.limit) }
+  const failing = (report.checks ?? []).filter((check) => check.state === 'fail')
+  const claimed = new Set<string>()
+
+  const fromGaps = (report.gaps ?? []).map((gap, index) => {
+    const check = checkBehind(gap, failing)
+    if (check) claimed.add(check.id)
+    return readGap(gap, index, check, screenshotFor(report, gap.sourceUrl))
+  })
+
+  const fromChecks = failing
+    .filter((check) => !claimed.has(check.id))
+    .map((check, index) => readCheck(check, index, screenshotFor(report, check.evidenceUrl)))
+
+  const all = [...fromGaps, ...fromChecks]
+  const evidenced = all.filter((finding) => !finding.limit && finding.evidence.kinds.length > 0)
+  const limits = all.filter((finding) => finding.limit || finding.evidence.kinds.length === 0)
+  return { findings: mergeDuplicates(evidenced), limits }
 }
 
 /** Near-identical findings, so each can name the other's evidence and stay its own finding. */
@@ -243,6 +361,34 @@ export function relatedFindings(findings: Finding[]): Map<string, Finding[]> {
   return related
 }
 
+/**
+ * What a cell says about a check, in the answer rather than as a yes/no question.
+ * Keyed by the engine's own check ids; anything unrecognised falls back to the
+ * plain state.
+ */
+export const CHECK_ANSWERS: Record<string, { pass: string; fail: string }> = {
+  reachable: { pass: 'Answered', fail: 'No answer' },
+  title: { pass: 'Title present', fail: 'No title' },
+  description: { pass: 'Description present', fail: 'No description' },
+  headline: { pass: 'Heading present', fail: 'No heading' },
+  staging: { pass: 'Live site', fail: 'Staging build' },
+  contact: { pass: 'Contact route', fail: 'No contact route' },
+  terms: { pass: 'Terms published', fail: 'No terms' },
+  menu: { pass: 'Menu readable', fail: 'No readable menu' },
+  order: { pass: 'Order route', fail: 'No order route' },
+  prices: { pass: 'Prices shown', fail: 'No prices' },
+  alt: { pass: 'Images described', fail: 'Images undescribed' },
+  sitemap: { pass: 'Sitemap found', fail: 'No sitemap' },
+  robots: { pass: 'Robots rules', fail: 'No robots rules' },
+}
+
+export function checkAnswer(id: string, state: ScanCheck['state']): string {
+  if (state === 'unknown') return 'Not read'
+  const words = CHECK_ANSWERS[id]
+  if (!words) return state === 'pass' ? 'Met' : 'Not met'
+  return state === 'pass' ? words.pass : words.fail
+}
+
 export const checkStatus: Record<ScanCheck['state'], StatusKey> = {
   pass: 'good',
   fail: 'needs-improvement',
@@ -260,10 +406,8 @@ export interface ReportSummary {
 
 /** Counts for the opening summary, all read from the report itself. */
 export function summarise(report: ScanReport): ReportSummary {
-  const gaps = report.gaps.map(readGap)
-  const buyer = report.buyerView.map(readBuyerPoint)
+  const { findings } = everyFinding(report)
   const actions = readActions(report)
-  const findings = mergeDuplicates([...buyer, ...gaps].filter((finding) => !finding.limit))
   return {
     critical: findings.filter((finding) => finding.status === 'critical').length,
     improvements: findings.filter((finding) => finding.status === 'needs-improvement').length,
@@ -276,11 +420,7 @@ export function summarise(report: ScanReport): ReportSummary {
 
 /** Which items are a limit of this reading rather than a fact about the business. */
 export function splitLimits(report: ScanReport): { findings: Finding[]; limits: Finding[] } {
-  const all = [...report.buyerView.map(readBuyerPoint), ...report.gaps.map(readGap)]
-  return {
-    findings: mergeDuplicates(all.filter((finding) => !finding.limit)),
-    limits: all.filter((finding) => finding.limit),
-  }
+  return everyFinding(report)
 }
 
 /**

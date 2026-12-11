@@ -122,7 +122,7 @@ describe('summarise', () => {
             gap: 'Problem: No terms page. Impact: Buyers hesitate. Priority: critical',
             closes: 'Solution: Publish terms.',
             sourceUrl: null,
-            quote: '',
+            quote: 'There are no terms on this site.',
           },
           {
             gap:
@@ -145,7 +145,9 @@ describe('summarise', () => {
       }),
     )
     expect(summary.critical).toBe(1)
-    expect(summary.improvements).toBe(1)
+    // The two gaps, plus the failing 'H1' check, which is a finding in its own
+    // right even though no gap talks about it.
+    expect(summary.improvements).toBe(2)
     expect(summary.positive).toBe(1)
     expect(summary.unknownChecks).toBe(1)
     expect(summary.top).toHaveLength(2)
@@ -156,10 +158,12 @@ describe('splitLimits', () => {
   it('separates the limits of the reading from the findings', () => {
     const { findings, limits } = splitLimits(
       report({
-        gaps: [gap],
-        buyerView: [
+        gaps: [
+          gap,
           {
-            text: 'Screenshot evidence is not captured in this version of the scanner, so this view is limited to scanned page text. Impact: Visual hierarchy cannot be verified here. Priority: medium',
+            gap:
+              'Problem: Competitor research is not captured in this version of the scanner. Impact: Positioning rests on assumption. Priority: medium',
+            closes: 'Solution: Run a competitor audit.',
             sourceUrl: null,
             quote: '',
           },

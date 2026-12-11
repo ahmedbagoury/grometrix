@@ -97,7 +97,7 @@ describe('scan report reading', () => {
   })
 
   it('signs a written report with the brand and never the model', () => {
-    expect(modelSummary(report())).toContain('This scan is incomplete')
+    expect(modelSummary(report())).toContain('still being prepared')
     const signed = modelSummary(report({ model: { used: true, name: 'gemini-2.0-flash', note: '' } }))
     expect(signed).toBe('GROMETRIX by Ben Ghazi Group | Ahmed Bagoury')
     expect(signed).not.toContain('gemini')
