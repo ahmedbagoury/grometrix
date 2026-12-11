@@ -32,7 +32,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          # Always main. A workflow_run carries the commit that started sync-source,
+          # which is the zip upload, not the sync commit that unpacked it: building
+          # that commit shipped the previous tree. Main is the sync commit.
+          ref: main
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
