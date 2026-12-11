@@ -15,7 +15,7 @@ import {
   type Finding,
   type PlannedAction,
 } from './reportModel'
-import { AUTHOR, gateReport, pageWasRead, reportCopy, reportFacts, type GateResult } from './reportGate'
+import { AUTHOR, gateReport, pageWasRead, reportCopy, reportFacts, sortFindings } from './reportGate'
 
 /**
  * The audit report, as one page: five tabs over seventeen sections, a dark
@@ -173,8 +173,14 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
   const page = pageFor(report, finding.sourceUrl)
   const shot = finding.evidence.renderUrl ?? page?.screenshotUrl ?? null
   const source = finding.sourceUrl ? host(finding.sourceUrl) : 'No page recorded'
-  const { quote, measured, measuredBy, kinds } = finding.evidence
-  const mark = quote ? 'Quoted from the page' : measured ? 'Measured on the page' : 'The page as it renders'
+  const { quote, measured, measuredBy, kinds, absent } = finding.evidence
+  const mark = quote
+    ? 'Quoted from the page'
+    : measured
+      ? 'Measured on the page'
+      : absent
+        ? 'Checked, and not there'
+        : 'The page as it renders'
 
   const body = (
     <>
@@ -185,6 +191,13 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
         </p>
       ) : null}
       {quote ? <p className="quoteline">&ldquo;{plain(quote)}&rdquo;</p> : null}
+      {absent ? (
+        <p className="meas">
+          <span className="measby">Requested in this pass</span>
+          {plain(absent.url)}
+          {absent.result && absent.result !== measured ? ` -> ${plain(absent.result)}` : ''}
+        </p>
+      ) : null}
     </>
   )
 
@@ -199,7 +212,7 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
           <figcaption>
             {body}
             <cite>
-              {source} &mdash; read {readDate(report.fetchedAt)}
+              {source} &mdash; {absent ? 'checked' : 'read'} {readDate(absent?.at || report.fetchedAt)}
             </cite>
           </figcaption>
         </figure>
@@ -214,7 +227,7 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
       <div className="ev">
         {body}
         <cite>
-          {source} &mdash; read {readDate(report.fetchedAt)}
+          {source} &mdash; {absent ? 'checked' : 'read'} {readDate(absent?.at || report.fetchedAt)}
         </cite>
       </div>
     </div>
@@ -356,49 +369,6 @@ function AuthorBlock() {
 }
 
 /** What a client sees instead of a report that failed its own assertions. */
-function ReportBlocked({ name, report, gate }: { name: string; report: ScanReport; gate: GateResult }) {
-  return (
-    <div className="gx">
-      <header className="top">
-        <div className="top-in">
-          <div className="hcard">
-            <div className="id">
-              <p className="eyebrow">
-                <span className="maker">Grometrix</span>
-                <span className="kind">
-                  <span className="sep">/</span>Strategic brand audit
-                </span>
-              </p>
-              <h1>{name}</h1>
-              <p className="meta">
-                <span>{host(report.finalUrl || report.url)}</span>
-                <span aria-hidden>·</span>
-                <span>Read {readDate(report.fetchedAt)}</span>
-              </p>
-            </div>
-          </div>
-        </div>
-      </header>
-      <div className="blocked">
-        <p className="label">Held back</p>
-        <h2>This report did not pass its own checks, so it is not shown.</h2>
-        <p className="say">
-          Nothing here is a warning to read past: a report that cannot prove its own lines does not go to a client.
-          Each failed assertion is listed with the item that broke it.
-        </p>
-        <ul>
-          {gate.failures.map((failure, index) => (
-            <li key={`${failure.rule}-${index}`}>
-              <span className="rule">{failure.rule}</span>
-              <span>{plain(failure.detail)}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </div>
-  )
-}
-
 function PageTable({ pages }: { pages: ScanPage[] }) {
   return (
     <div className="matrix-wrap">
@@ -457,27 +427,33 @@ export function AuditReport({
   const [copied, setCopied] = useState(false)
   const [railOpen, setRailOpen] = useState(false)
 
-  const { findings, limits } = useMemo(() => everyFinding(report), [report])
-  const facts = useMemo(() => reportFacts(report, findings), [report, findings])
+  const { findings: candidates, limits } = useMemo(() => everyFinding(report), [report])
+  // Every finding is sorted before a line of it is shown: the verified ones are the
+  // report, the rest are listed in their own section and never counted.
+  const sort = useMemo(() => sortFindings(report, candidates), [report, candidates])
+  const findings = sort.verified
+  const facts = useMemo(
+    () => reportFacts(report, findings, sort.unverified.length),
+    [report, findings, sort.unverified.length],
+  )
   const say = useMemo(() => reportCopy(facts), [facts])
-  const gate = useMemo(() => gateReport(report, findings, say), [report, findings, say])
+  // The gate still runs on every finding and every sentence. It demotes rather than
+  // withholds, so the report always renders.
+  const gate = useMemo(() => gateReport(report, candidates, say), [report, candidates, say])
   const plan = useMemo(() => {
     const unread = new Set(report.pages.filter((page) => !pageWasRead(page)).map((page) => page.url))
     return actionPlan(readActions(report), findings, unread)
   }, [report, findings])
 
+  // A wrong number is never printed: if the author assertions fail, the block is
+  // left out rather than shown wrong.
+  const authorOk = gate.issues.every((issue) => !issue.rule.startsWith('author'))
   const pagesRead = report.pages.filter(pageWasRead)
   const top = findings[0]
   const first = plan[0]
   const services = Array.from(new Set(findings.map((finding) => finding.service).filter(Boolean)))
   const competitors = report.competitors ?? []
   const competitorsRead = competitors.filter((row) => row.reached)
-
-  // Nothing is shown until the report passes the gate. A report that cannot
-  // prove its own lines is replaced by the list of what failed.
-  if (!gate.ok) {
-    return <ReportBlocked name={displayName(report, name)} report={report} gate={gate} />
-  }
 
   const copy = async () => {
     if (!shareUrl) return
@@ -616,6 +592,13 @@ export function AuditReport({
                 <p className="muted" style={{ marginTop: 12 }}>
                   {say.checks}
                 </p>
+                {pagesRead.length === 0 ? (
+                  <p className="muted" style={{ marginTop: 12 }}>
+                    {`The body of ${host(report.finalUrl || report.url)} could not be read in this pass: it answered ${
+                      report.pages[0]?.status ?? 'nothing'
+                    }. What follows is what the pass could read without it, and nothing is claimed about what the site says.`}
+                  </p>
+                ) : null}
               </Sect>
 
               <Sect
@@ -1015,13 +998,35 @@ export function AuditReport({
                 )}
               </Sect>
 
-              <Sect title="What this pass did not measure">
-                {limits.length === 0 ? (
+              <Sect
+                title="What this pass could not verify"
+                count={
+                  sort.unverified.length + sort.failed.length === 0
+                    ? undefined
+                    : `${sort.unverified.length + sort.failed.length} items`
+                }
+              >
+                <p className="muted" style={{ marginTop: 0 }}>
+                  {say.unverified}
+                </p>
+                {sort.unverified.length === 0 && sort.failed.length === 0 && limits.length === 0 ? (
                   <p className="muted">
                     Every item the scan produced carried its evidence. What it did not look at is listed under section 17.
                   </p>
                 ) : (
                   <ul style={{ margin: 0, paddingLeft: 20 }}>
+                    {sort.unverified.map((verdict) => (
+                      <li key={verdict.finding.id} style={{ marginBottom: 8 }}>
+                        <strong>{plain(verdict.finding.title)}</strong>
+                        <span className="muted"> &mdash; {plain(verdict.reason)}</span>
+                      </li>
+                    ))}
+                    {sort.failed.map((verdict) => (
+                      <li key={verdict.finding.id} style={{ marginBottom: 8 }}>
+                        <strong>{plain(verdict.finding.title)}</strong>
+                        <span className="muted"> &mdash; dropped, because {plain(verdict.reason)}</span>
+                      </li>
+                    ))}
                     {limits.map((limit) => (
                       <li key={limit.id}>{plain(limit.observed || limit.title)}</li>
                     ))}
@@ -1040,7 +1045,7 @@ export function AuditReport({
                 next={first ? first.text : 'Read the site again once the first fix ships.'}
               />
 
-              <AuthorBlock />
+              {authorOk ? <AuthorBlock /> : null}
             </>,
           )}
         </main>

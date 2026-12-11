@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   businessNameFor,
   evidenceLabel,
+  groupScansByDay,
   isUnknown,
   modelSummary,
   normaliseScanUrl,
   scanCounts,
+  scanDomain,
   type ScanReport,
+  type SiteScan,
 } from '@/domain/scan'
 
 const report = (overrides: Partial<ScanReport> = {}): ScanReport => ({
@@ -101,5 +104,54 @@ describe('scan report reading', () => {
     const signed = modelSummary(report({ model: { used: true, name: 'gemini-2.0-flash', note: '' } }))
     expect(signed).toBe('GROMETRIX by Ben Ghazi Group | Ahmed Bagoury')
     expect(signed).not.toContain('gemini')
+  })
+})
+
+const scanAt = (id: string, url: string, iso: string): SiteScan => ({
+  id,
+  url,
+  businessId: null,
+  businessName: id,
+  report: report(),
+  createdBy: 'usr-admin',
+  createdAt: iso,
+})
+
+describe('history rows', () => {
+  it('reads the address without scheme, www or path', () => {
+    expect(scanDomain('https://www.EatPickl.com/eg/')).toBe('eatpickl.com')
+    expect(scanDomain('eatpickl.com')).toBe('eatpickl.com')
+    expect(scanDomain('http://eatpickl.com/eg?x=1')).toBe('eatpickl.com')
+  })
+
+  it('collapses repeats of the same site on the same day into the newest', () => {
+    const groups = groupScansByDay([
+      scanAt('b', 'https://eatpickl.com/eg', '2026-12-11T11:20:00.000Z'),
+      scanAt('a', 'https://www.eatpickl.com/', '2026-12-11T09:05:00.000Z'),
+    ])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].latest.id).toBe('b')
+    expect(groups[0].older.map((scan) => scan.id)).toEqual(['a'])
+  })
+
+  it('keeps a different day, and a different site, as their own rows', () => {
+    const groups = groupScansByDay([
+      scanAt('c', 'https://eatpickl.com/eg', '2026-12-11T11:20:00.000Z'),
+      scanAt('b', 'https://eatpickl.com/eg', '2026-12-10T11:20:00.000Z'),
+      scanAt('a', 'https://tovadesigns.com/', '2026-12-11T09:00:00.000Z'),
+    ])
+    expect(groups.map((group) => group.latest.id)).toEqual(['c', 'b', 'a'])
+    expect(groups.every((group) => group.older.length === 0)).toBe(true)
+  })
+
+  it('keeps the newest-first order it was given', () => {
+    const groups = groupScansByDay([
+      scanAt('d', 'https://a.com', '2026-12-11T12:00:00.000Z'),
+      scanAt('c', 'https://b.com', '2026-12-11T11:00:00.000Z'),
+      scanAt('b', 'https://a.com', '2026-12-11T10:00:00.000Z'),
+      scanAt('a', 'https://c.com', '2026-12-10T09:00:00.000Z'),
+    ])
+    expect(groups.map((group) => group.key)).toEqual(['a.com|2026-12-11', 'b.com|2026-12-11', 'c.com|2026-12-10'])
+    expect(groups[0].older.map((scan) => scan.id)).toEqual(['b'])
   })
 })

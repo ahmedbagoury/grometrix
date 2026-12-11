@@ -7,7 +7,9 @@ import { Card, CardBody } from '@/components/ui/Card'
 import { Field, Input, Textarea } from '@/components/ui/Field'
 import { extractDocumentText, MAX_EXTRACTED_CHARS } from '@/domain/extract'
 import {
+  groupScansByDay,
   normaliseScanUrl,
+  scanDomain,
   type ScanReport as ScanReportData,
   type SiteScan,
 } from '@/domain/scan'
@@ -19,6 +21,23 @@ interface ScanDocument {
   filename: string
   excerpt: string
 }
+
+type ScanTone = 'info' | 'warning' | 'critical' | 'neutral'
+
+/** What the report came back with, in the one word the row has room for. */
+const scanStatus = (scan: SiteScan): { tone: ScanTone; label: string } => {
+  const mode = scan.report.model?.mode
+  if (scan.report.model?.used) return { tone: 'info', label: 'Written reading' }
+  if (mode === 'pending') return { tone: 'warning', label: 'Reading pending' }
+  if (mode === 'off') return { tone: 'neutral', label: 'Checks only' }
+  return { tone: 'critical', label: 'Reading failed' }
+}
+
+const dayLabel = (iso: string): string =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+const timeLabel = (iso: string): string =>
+  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 /**
  * The front door: one address, one button.
@@ -43,6 +62,8 @@ export function ScanPage() {
   const [error, setError] = useState('')
   const [scans, setScans] = useState<SiteScan[] | null>(null)
   const [dragging, setDragging] = useState(false)
+  // Which collapsed row is showing the repeats inside it.
+  const [expanded, setExpanded] = useState<string | null>(null)
 
   const addFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return
@@ -335,31 +356,66 @@ export function ScanPage() {
 
         {scans !== null && scans.length > 0 ? (
           <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
-            {scans.map((scan) => {
-              const mode = scan.report.model?.mode
-              const tone = scan.report.model?.used ? 'info' : mode === 'pending' ? 'warning' : mode === 'off' ? 'neutral' : 'critical'
-              const label = scan.report.model?.used
-                ? 'Written reading'
-                : mode === 'pending'
-                  ? 'Reading pending'
-                  : mode === 'off' ? 'Checks only' : 'Reading failed'
+            {groupScansByDay(scans).map((group) => {
+              const status = scanStatus(group.latest)
+              const open = expanded === group.key
               return (
-                <li key={scan.id}>
-                  <Link
-                    to={`/scan/${scan.id}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-canvas"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-meta font-medium text-ink">{scan.businessName}</span>
-                      <span className="block truncate text-micro text-muted">
-                        {scan.url.replace(/^https?:\/\//, '').replace(/\/$/, '')} · {new Date(scan.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
+                <li key={group.key}>
+                  <div className="flex items-stretch">
+                    <Link
+                      to={`/scan/${group.latest.id}`}
+                      className="flex min-w-0 flex-1 items-center justify-between gap-3 px-4 py-3 hover:bg-canvas"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-meta font-medium text-ink">{group.latest.businessName}</span>
+                        <span className="block truncate text-micro text-muted">
+                          {scanDomain(group.latest.url)} · {dayLabel(group.latest.createdAt)}
+                        </span>
                       </span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2">
-                      <Badge tone={tone as 'info' | 'warning' | 'critical' | 'neutral'}>{label}</Badge>
-                      <ArrowRight size={16} className="text-ink/40" aria-hidden />
-                    </span>
-                  </Link>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <Badge tone={status.tone}>{status.label}</Badge>
+                        <ArrowRight size={16} className="text-ink/40" aria-hidden />
+                      </span>
+                    </Link>
+                    {group.older.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setExpanded(open ? null : group.key)}
+                        aria-expanded={open}
+                        aria-label={
+                          open
+                            ? `Hide the ${group.older.length} earlier reads of this site`
+                            : `Show the ${group.older.length} earlier reads of this site`
+                        }
+                        className="shrink-0 border-l border-line px-3 text-micro text-muted hover:bg-canvas hover:text-ink"
+                      >
+                        {open ? 'Hide' : `${group.older.length} earlier`}
+                      </button>
+                    ) : null}
+                  </div>
+                  {open && group.older.length > 0 ? (
+                    <ul className="border-t border-line bg-canvas/60">
+                      {group.older.map((scan) => {
+                        const older = scanStatus(scan)
+                        return (
+                          <li key={scan.id}>
+                            <Link
+                              to={`/scan/${scan.id}`}
+                              className="flex items-center justify-between gap-3 py-2 pl-6 pr-4 text-micro text-muted hover:bg-canvas hover:text-ink"
+                            >
+                              <span className="min-w-0 truncate">
+                                {timeLabel(scan.createdAt)} · {scan.businessName}
+                              </span>
+                              <span className="flex shrink-0 items-center gap-2">
+                                <Badge tone={older.tone}>{older.label}</Badge>
+                                <ArrowRight size={14} className="text-ink/40" aria-hidden />
+                              </span>
+                            </Link>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  ) : null}
                 </li>
               )
             })}

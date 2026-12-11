@@ -2,17 +2,29 @@ import { BRAND_LINE, pageFor, type ScanCheck, type ScanPage, type ScanReport } f
 import { CHECK_TOPICS, type Finding } from './reportModel'
 
 /**
- * The gate: every report has to pass these assertions before a single line of it
- * is shown, to the consultant or behind a client link.
+ * The gate: every finding in a report is sorted before a line of it is shown.
  *
- * The failures they catch are the ones that make a report lie about a site in
- * front of the person who owns it: a finding argued from a page that never
- * answered, a count that disagrees with the run, a card with nothing to show, a
- * report with no author, a "not found" that was never actually looked for.
+ * It answers one question per finding: can this be proved from what the pass
+ * actually read? A finding that can is verified. One whose source the pass could
+ * not read, or whose check could not run, is unverified: it still appears, in its
+ * own section, never counted and never phrased as a fact about the business. One
+ * that contradicts its own evidence is failed and dropped, with the reason shown
+ * in that same section.
  *
- * An assertion that fails does not warn. The report is replaced by the list of
- * what failed, so nothing unverified can be read or shared.
+ * The report always renders. The gate's teeth are in what it will and will not
+ * call verified, not in withholding the page: a client who sees nothing learns
+ * nothing, and a page held back is a report that never happened.
  */
+
+/** The three states a finding can be in. Only the first counts in the totals. */
+export type FindingState = 'verified' | 'unverified' | 'failed'
+
+export interface FindingVerdict {
+  finding: Finding
+  state: FindingState
+  /** One line, printed with the item when it is not verified. Empty when verified. */
+  reason: string
+}
 
 export interface ReportFacts {
   pagesTotal: number
@@ -30,6 +42,8 @@ export interface ReportFacts {
   competitorsRead: number
   words: number
   pagesRendered: number
+  /** Items the pass could not verify. Stated in the report, never counted. */
+  unverified: number
 }
 
 /** A page counts as read only when it answered 200. Everything else is not read. */
@@ -37,7 +51,7 @@ export function pageWasRead(page: ScanPage): boolean {
   return page.status === 200
 }
 
-export function reportFacts(report: ScanReport, findings: Finding[]): ReportFacts {
+export function reportFacts(report: ScanReport, findings: Finding[], unverified = 0): ReportFacts {
   const checks = report.checks ?? []
   const competitors = report.competitors ?? []
   return {
@@ -56,6 +70,7 @@ export function reportFacts(report: ScanReport, findings: Finding[]): ReportFact
     competitorsRead: competitors.filter((row) => row.reached).length,
     words: report.pages.reduce((total, page) => total + (page.words || 0), 0),
     pagesRendered: report.pages.filter((page) => Boolean(page.screenshotUrl)).length,
+    unverified,
   }
 }
 
@@ -83,6 +98,7 @@ export interface ReportCopy {
   structure: string
   renders: string
   scope: string
+  unverified: string
 }
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many)
@@ -122,6 +138,11 @@ export function reportCopy(facts: ReportFacts): ReportCopy {
       `${facts.pagesRead} ${plural(facts.pagesRead, 'page', 'pages')} read, ` +
       `${facts.pagesUnread} not read, ` +
       `${facts.competitorsRead} ${plural(facts.competitorsRead, 'competitor', 'competitors')} read.`,
+    unverified:
+      facts.unverified === 0
+        ? 'Every item in this pass was verified against what the pass read.'
+        : `${facts.unverified} ${plural(facts.unverified, 'item', 'items')} could not be verified. They are listed below, ` +
+          `they are not counted in the totals above, and they are not facts about the business.`,
   }
 }
 
@@ -156,11 +177,6 @@ export interface GateFailure {
   detail: string
 }
 
-export interface GateResult {
-  ok: boolean
-  failures: GateFailure[]
-}
-
 /** The sentence that must not exist anywhere in the product. */
 export const FORBIDDEN_COPY = ['did not come back', 'did not render']
 
@@ -178,39 +194,117 @@ export function failedChecksWithoutFinding(report: ScanReport, findings: Finding
   })
 }
 
+/**
+ * Where one finding stands: verified, unverified, or failed against its own evidence.
+ *
+ * An absence claim ("no sitemap") has nothing to quote, so it is proved by the
+ * request the pass made: the address, the answer and the time. A positive claim
+ * proved that way is a contradiction and is dropped.
+ */
+export function findingVerdict(report: ScanReport, finding: Finding): FindingVerdict {
+  const page = pageFor(report, finding.sourceUrl)
+  const absent = finding.evidence.absent
+  const claimsAbsent = finding.assertsAbsence
+  const hasPageEvidence = finding.evidence.kinds.some((kind) => kind !== 'checked_absent')
+
+  if (claimsAbsent) {
+    if (page && pageWasRead(page)) {
+      // The thing it says is missing sits on a page this pass read: either what was
+      // read proves it, or the claim contradicts the page.
+      return hasPageEvidence
+        ? { finding, state: 'verified', reason: '' }
+        : { finding, state: 'failed', reason: `${page.url} answered 200, so it is not missing.` }
+    }
+    if (absent) {
+      if (finding.sourceUrl && absent.url !== finding.sourceUrl) {
+        return {
+          finding,
+          state: 'failed',
+          reason: `It cites ${finding.sourceUrl}, but the request went to ${absent.url}.`,
+        }
+      }
+      return { finding, state: 'verified', reason: '' }
+    }
+    if (page) {
+      return {
+        finding,
+        state: 'unverified',
+        reason: `${page.url} answered ${page.status ?? 'nothing'}, so nothing is claimed from it.`,
+      }
+    }
+    return {
+      finding,
+      state: 'unverified',
+      reason: 'The pass recorded no request behind this claim, so nothing shows the thing is not there.',
+    }
+  }
+
+  if (absent) {
+    return {
+      finding,
+      state: 'failed',
+      reason: 'It states a fact about the site from a request that came back empty.',
+    }
+  }
+  if (!page) {
+    return {
+      finding,
+      state: 'unverified',
+      reason: `It cites ${finding.sourceUrl ?? 'no page'}, which this pass did not read.`,
+    }
+  }
+  if (!pageWasRead(page)) {
+    return {
+      finding,
+      state: 'unverified',
+      reason: `${page.url} answered ${page.status ?? 'nothing'}, so nothing is claimed from it.`,
+    }
+  }
+  if (finding.evidence.kinds.length === 0) {
+    return { finding, state: 'unverified', reason: 'It carries no quote, no measurement and no render.' }
+  }
+  return { finding, state: 'verified', reason: '' }
+}
+
+export interface SortedFindings {
+  verified: Finding[]
+  unverified: FindingVerdict[]
+  failed: FindingVerdict[]
+}
+
+/** Every finding in one of the three states. */
+export function sortFindings(report: ScanReport, findings: Finding[]): SortedFindings {
+  const verdicts = findings.map((finding) => findingVerdict(report, finding))
+  return {
+    verified: verdicts.filter((verdict) => verdict.state === 'verified').map((verdict) => verdict.finding),
+    unverified: verdicts.filter((verdict) => verdict.state === 'unverified'),
+    failed: verdicts.filter((verdict) => verdict.state === 'failed'),
+  }
+}
+
+export interface GateResult extends SortedFindings {
+  /** Report-level problems. None of them withholds the report: the renderer hides
+   *  or replaces the part that cannot be proved. */
+  issues: GateFailure[]
+}
+
+/** Sorts every finding, and lists what is wrong with the report's own furniture. */
 export function gateReport(
   report: ScanReport,
   findings: Finding[],
   copy: ReportCopy,
   author: AuthorBlockData = AUTHOR,
 ): GateResult {
-  const failures: GateFailure[] = []
-  const facts = reportFacts(report, findings)
+  const { verified, unverified, failed } = sortFindings(report, findings)
+  const issues: GateFailure[] = []
+  const facts = reportFacts(report, verified, unverified.length)
 
-  // 1. Nothing may be argued from a page that did not answer 200.
-  for (const finding of findings) {
-    const page = pageFor(report, finding.sourceUrl)
-    if (!page) {
-      failures.push({
-        rule: 'finding-page-read',
-        detail: `"${finding.title}" cites ${finding.sourceUrl ?? 'no page'}, which this pass did not read.`,
-      })
-      continue
-    }
-    if (!pageWasRead(page)) {
-      failures.push({
-        rule: 'finding-page-read',
-        detail: `"${finding.title}" comes from ${page.url}, which answered ${page.status ?? 'nothing'}, not 200.`,
-      })
-    }
-  }
-
-  // 2. No sentence may state a number the run does not have.
+  // No sentence may state a number the run does not have.
   const allowed = allowedNumbers(facts)
   for (const [key, sentence] of Object.entries(copy)) {
     for (const number of numbersIn(sentence)) {
       if (!allowed.has(number)) {
-        failures.push({
+        issues.push({
           rule: 'numbers-match-the-run',
           detail: `The "${key}" sentence states ${number}, which is not one of this run's counts.`,
         })
@@ -218,58 +312,28 @@ export function gateReport(
     }
   }
 
-  // 3. No card without evidence, and no apology printed in its place.
-  for (const finding of findings) {
-    if (finding.evidence.kinds.length === 0) {
-      failures.push({
-        rule: 'evidence-present',
-        detail: `"${finding.title}" has no quote, no measured value and no render.`,
-      })
-    }
-  }
+  // No apology printed in place of evidence.
   for (const [key, sentence] of Object.entries(copy)) {
     for (const forbidden of FORBIDDEN_COPY) {
       if (sentence.toLowerCase().includes(forbidden)) {
-        failures.push({ rule: 'no-apology-copy', detail: `The "${key}" sentence apologises instead of showing evidence.` })
+        issues.push({ rule: 'no-apology-copy', detail: `The "${key}" sentence apologises instead of showing evidence.` })
       }
     }
   }
 
-  // 4. No report without the author block.
+  // No report without the author block, and never a wrong number in it.
   if (!author.name.trim() || !author.what.trim() || !author.contact.trim()) {
-    failures.push({ rule: 'author-block', detail: 'The report has no name, no line on what he does, or no contact route.' })
+    issues.push({ rule: 'author-block', detail: 'The report has no name, no line on what he does, or no contact route.' })
   } else if (author.name !== BRAND_LINE) {
-    failures.push({ rule: 'author-block', detail: `The author line reads "${author.name}", not "${BRAND_LINE}".` })
+    issues.push({ rule: 'author-block', detail: `The author line reads "${author.name}", not "${BRAND_LINE}".` })
   }
-
-  // 4b. The number printed on a client report is his business number, exactly.
-  const printed = (author.contact.match(/\d{6,}/g) ?? []).join('')
-  if (!printed.includes(BUSINESS_WHATSAPP) || (author.contact.match(/\d{6,}/g) ?? []).some((run) => run !== BUSINESS_WHATSAPP)) {
-    failures.push({
+  const printed: string[] = author.contact.match(/\d{6,}/g) ?? []
+  if (!printed.includes(BUSINESS_WHATSAPP) || printed.some((run) => run !== BUSINESS_WHATSAPP)) {
+    issues.push({
       rule: 'author-contact',
-      detail: `The report prints ${printed || 'no number'}, and the business number on record is ${BUSINESS_WHATSAPP}.`,
+      detail: `The report prints ${printed.join('') || 'no number'}, and the business number on record is ${BUSINESS_WHATSAPP}.`,
     })
   }
 
-  // 5. A failed check is never left out of the report.
-  for (const check of failedChecksWithoutFinding(report, findings)) {
-    failures.push({
-      rule: 'every-failed-check-shown',
-      detail: `The check "${check.label}" failed and no finding shows it.`,
-    })
-  }
-
-  // 6. A sitemap or robots "not found" needs the address it tried.
-  for (const check of report.checks ?? []) {
-    if (check.state !== 'fail') continue
-    if (check.id !== 'sitemap' && check.id !== 'robots') continue
-    if (!check.evidenceUrl) {
-      failures.push({
-        rule: 'sitemap-and-robots-followed',
-        detail: `The ${check.id} check says it was not found without naming the address it read.`,
-      })
-    }
-  }
-
-  return { ok: failures.length === 0, failures }
+  return { verified, unverified, failed, issues }
 }

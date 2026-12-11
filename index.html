@@ -12,6 +12,49 @@
       rel="stylesheet"
     />
     <meta name="theme-color" content="#20242B" />
+    <script>
+      /*
+       * A deploy replaces every hashed file. A browser still holding the previous
+       * index.html then asks for a file that no longer exists and renders nothing.
+       * Reload once, into the new build, instead of leaving a blank page. The
+       * timestamp keeps a real failure from turning into a reload loop.
+       */
+      ;(function () {
+        var KEY = 'grometrix.asset-reload'
+        function claim () {
+          try {
+            var last = Number(sessionStorage.getItem(KEY) || 0)
+            if (Date.now() - last < 30000) return false
+            sessionStorage.setItem(KEY, String(Date.now()))
+          } catch (e) {
+            return false
+          }
+          return true
+        }
+        function reloadOnce () {
+          if (claim()) window.location.reload()
+        }
+        // A route chunk that is gone: the router asked for a file the deploy removed.
+        window.addEventListener('vite:preloadError', function (event) {
+          if (event && event.preventDefault) event.preventDefault()
+          reloadOnce()
+        })
+        // The entry itself is gone, so no route ever loads: the script tag 404s.
+        window.addEventListener(
+          'error',
+          function (event) {
+            var target = event && event.target
+            if (target && target.tagName === 'SCRIPT') reloadOnce()
+          },
+          true,
+        )
+        // Last resort: the document parsed but nothing mounted.
+        window.setTimeout(function () {
+          var root = document.getElementById('root')
+          if (root && root.childElementCount === 0) reloadOnce()
+        }, 5000)
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

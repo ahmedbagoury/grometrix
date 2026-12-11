@@ -225,3 +225,38 @@ export function pageFor(report: ScanReport, url: string | null): ScanPage | null
 export function screenshotFor(report: ScanReport, url: string | null): string | null {
   return pageFor(report, url)?.screenshotUrl ?? null
 }
+
+/** The address without scheme, www or path: what a repeat of the same site shares. */
+export function scanDomain(url: string): string {
+  return (url ?? '')
+    .replace(/^https?:\/\//i, '')
+    .replace(/^www\./i, '')
+    .replace(/[/?#].*$/, '')
+    .toLowerCase()
+}
+
+/** One row per site per day: repeats of the same address collapse into the newest. */
+export interface ScanDayGroup {
+  key: string
+  latest: SiteScan
+  older: SiteScan[]
+}
+
+/**
+ * Collapses repeats of the same address on the same day into one row.
+ *
+ * The rows arrive newest first, so the first scan of a group is the one the row
+ * opens and the rest stay reachable from inside it.
+ */
+export function groupScansByDay(rows: SiteScan[]): ScanDayGroup[] {
+  const groups = new Map<string, ScanDayGroup>()
+  for (const scan of rows) {
+    const at = new Date(scan.createdAt)
+    const day = `${at.getFullYear()}-${at.getMonth() + 1}-${at.getDate()}`
+    const key = `${scanDomain(scan.url)}|${day}`
+    const group = groups.get(key)
+    if (group) group.older.push(scan)
+    else groups.set(key, { key, latest: scan, older: [] })
+  }
+  return [...groups.values()]
+}
