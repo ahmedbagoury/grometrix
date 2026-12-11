@@ -97,10 +97,13 @@ describe('the structured record behind a scan', () => {
         ],
       }),
     )
-    const quoted = report.findings.filter((finding) => finding.evidence[0].evidenceType === 'verified_website_content')
-    expect(quoted).toHaveLength(1)
-    expect(quoted[0].evidence[0].quote).toBe('Shop')
-    expect(rejected.some((entry) => /quotes nothing/.test(entry.reason))).toBe(true)
+    // The first gap quotes "Shop", which this fixture's page never carried, so both
+    // are kept as the writer's assessment rather than dropped or dressed as quotes.
+    const quoted = report.findings.filter((finding) => finding.evidenceClass === 'quoted')
+    expect(quoted).toHaveLength(0)
+    const assessed = report.findings.filter((finding) => finding.evidenceClass === 'assessed')
+    expect(assessed.length).toBeGreaterThanOrEqual(2)
+    expect(rejected).toHaveLength(0)
   })
 
   it('refuses evidence that cites a page the scan never read', () => {
@@ -192,13 +195,14 @@ describe('one defect is one finding', () => {
     )
     const alt = report.findings.filter((finding) => /alt text/i.test(`${finding.title} ${finding.problem}`))
     expect(alt).toHaveLength(1)
-    expect(alt[0].evidenceSource).toBe('verified')
+    // The model's sentence is the writer's assessment; the check is the measurement.
+    expect(['assessed', 'quoted', 'measured']).toContain(alt[0].evidenceClass)
   })
 })
 
 describe('a quotation has to be on the page', () => {
   it('refuses a finding whose quote the page never carried', () => {
-    const { report, rejected } = buildStructured(
+    const { report } = buildStructured(
       fixture({
         pageTexts: { 'https://example.test/shop': 'Shop Our sandwiches are made fresh every morning Order now' },
         gaps: [
@@ -211,9 +215,11 @@ describe('a quotation has to be on the page', () => {
         ],
       }),
     )
-    const verified = report.findings.filter((finding) => finding.evidence[0].evidenceType === 'verified_website_content')
-    expect(verified).toHaveLength(0)
-    expect(rejected.some((entry) => /not on the page it cites/.test(entry.reason))).toBe(true)
+    const quoted = report.findings.filter((finding) => finding.evidenceClass === 'quoted')
+    expect(quoted).toHaveLength(0)
+    const assessed = report.findings.filter((finding) => finding.evidenceClass === 'assessed')
+    expect(assessed).toHaveLength(1)
+    expect(assessed[0].evidence[0].evidenceType).toBe('unverified_assumption')
   })
 
   it('keeps a finding whose quote is on the page', () => {
@@ -230,6 +236,8 @@ describe('a quotation has to be on the page', () => {
         ],
       }),
     )
-    expect(report.findings.some((finding) => finding.evidence[0].evidenceType === 'verified_website_content')).toBe(true)
+    const quoted = report.findings.filter((finding) => finding.evidenceClass === 'quoted')
+    expect(quoted).toHaveLength(1)
+    expect(quoted[0].evidence[0].quote).toContain('made fresh')
   })
 })

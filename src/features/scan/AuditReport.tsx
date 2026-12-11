@@ -211,13 +211,17 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
   const shot = finding.evidence.renderUrl ?? page?.screenshotUrl ?? null
   const source = finding.sourceUrl ? host(finding.sourceUrl) : t('No page recorded')
   const { quote, measured, measuredBy, kinds, absent } = finding.evidence
+  // Three classes, said on the card itself: words from the page, something our own
+  // check measured, or the writer's judgement. A finding never borrows a stronger
+  // class than its evidence gives it.
+  const assessed = !quote && !measured && !absent
   const mark = quote
     ? 'Quoted from the page'
     : measured
-      ? 'Measured on the page'
+      ? 'Measured by our scan'
       : absent
         ? 'Checked, and not there'
-        : 'The page as it renders'
+        : 'Our assessment'
 
   const body = (
     <>
@@ -228,6 +232,12 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
         </p>
       ) : null}
       {quote ? <p className="quoteline">&ldquo;{plain(quote)}&rdquo;</p> : null}
+      {assessed ? (
+        <p className="meas">
+          <span className="measby">Our assessment</span>
+          The writer's judgement from reading this page. Nothing in this pass measured it.
+        </p>
+      ) : null}
       {absent ? (
         <p className="meas">
           <span className="measby">Requested in this pass</span>

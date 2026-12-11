@@ -40,6 +40,17 @@ export interface EvidenceRef {
   evidenceType: EvidenceType
 }
 
+/**
+ * How a finding is evidenced, said plainly at the point the client reads it.
+ *
+ * quoted:   the card carries words that are on the page we read.
+ * measured: one of our own checks measured it (a count, a status, a missing page).
+ * assessed: the writer's judgement, with no measurement behind it. Allowed, and
+ *           labelled as judgement rather than dressed as evidence.
+ * A finding never changes class to make a count look better.
+ */
+export type EvidenceClass = 'quoted' | 'measured' | 'assessed'
+
 export interface StructuredFinding {
   id: string
   title: string
@@ -52,6 +63,7 @@ export interface StructuredFinding {
   expectedImpact: string
   service: string
   evidenceSource: EvidenceSource
+  evidenceClass: EvidenceClass
   evidence: EvidenceRef[]
   status: 'ai_generated'
 }
@@ -286,6 +298,18 @@ function overlap(a: Set<string>, b: Set<string>): number {
  * spec requires. Kept in step by src/tests/scan-structure.test.ts, which runs one
  * fixture through both.
  */
+/** Is this quotation actually on the page? Normalised, first eight significant words. */
+export function onPage(quote: string, url: string, pageTexts: Record<string, string> = {}): boolean {
+  const page = pageTexts[url]
+  const cleaned = clean(quote)
+  if (!page || cleaned.length < 13) return false
+  const quoteText = flatten(cleaned)
+  const body = flatten(page)
+  const words = quoteText.split(' ').filter((word) => word.length > 3)
+  const shortest = words.slice(0, 8).join(' ')
+  return body.includes(quoteText) || (shortest.length > 12 && body.includes(shortest))
+}
+
 function flatten(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff ]+/g, ' ').replace(/\s+/g, ' ').trim()
 }
@@ -320,17 +344,15 @@ export function validateFinding(
       }
       // The quotation has to be on the page. A writer that summarises instead of
       // quoting produces a finding that looks evidenced and is not.
-      const page = pageTexts[ref.url]
-      if (page) {
-        const quote = flatten(ref.quote)
-        const body = flatten(page)
-        const words = quote.split(' ').filter((word) => word.length > 3)
-        const shortest = words.slice(0, 8).join(' ')
-        const onPage = quote.length > 12 && (body.includes(quote) || (shortest.length > 12 && body.includes(shortest)))
-        if (!onPage) {
-          return { index: -1, reason: `The quotation is not on the page it cites: "${clean(ref.quote, 60)}"` }
-        }
+      if (pageTexts[ref.url] && !onPage(ref.quote, ref.url, pageTexts)) {
+        return { index: -1, reason: `The quotation is not on the page it cites: "${clean(ref.quote, 60)}"` }
       }
+    }
+    if (finding.evidenceClass === 'quoted' && ref.evidenceType !== 'verified_website_content') {
+      return { index: -1, reason: 'A quoted finding must carry a verified_website_content reference.' }
+    }
+    if (finding.evidenceClass === 'measured' && ref.evidenceType === 'verified_website_content') {
+      return { index: -1, reason: 'A measured finding cannot claim a quotation.' }
     }
     if (!ref.accessDate) return { index: -1, reason: 'An evidence reference has no access date.' }
   }
@@ -414,19 +436,36 @@ export function buildStructured(input: StructureInput): { report: StructuredRepo
   input.gaps.forEach((gap, index) => {
     const page = pageFor(input.pages, gap.sourceUrl)
     const quote = clean(gap.quote, 240)
-    if (!page || !quote) {
-      // A gap with no quote is either ungrounded or the deterministic fallback
-      // restating a failed check. The second is not a rejection: the check below
-      // records the same problem with its page and its date.
-      const restatesCheck = input.checks.some(
-        (check) => check.state === 'fail' && overlap(tokens(gap.gap), tokens(check.detail)) >= 3,
-      )
-      if (!restatesCheck) {
-        rejected.push({
-          index,
-          reason: !page ? 'Gap cites no page that was read.' : 'Gap quotes nothing from the page it cites.',
-        })
-      }
+    const restatesCheck = input.checks.some(
+      (check) => check.state === 'fail' && overlap(tokens(gap.gap), tokens(check.detail)) >= 3,
+    )
+    if (!page) {
+      if (!restatesCheck) rejected.push({ index, reason: 'Gap cites no page that was read.' })
+      return
+    }
+    if (!quote || !onPage(quote, page.url, input.pageTexts)) {
+      // No quotation, or a quotation the page never carried: the writer's
+      // judgement, kept and labelled as judgement, never dressed as evidence.
+      // The deterministic fallback restating a failed check is left to the check
+      // below, which has the measurement.
+      if (restatesCheck) return
+      const problem = sentence(gap.gap)
+      push({
+        id: `gap-${index + 1}`,
+        title: titleOf(problem),
+        category: CHECK_CATEGORY[checkForText(problem) ?? ''] ?? 'brand',
+        problem,
+        impact: input.buyerCost[checkForText(problem) ?? ''] ?? input.buyerCost.default,
+        recommendation: sentence(gap.closes) || 'Name the page and the change it needs.',
+        priority: (input.checkPriority[checkForText(problem) ?? ''] as Priority) ?? 'medium',
+        effort: CHECK_EFFORT[checkForText(problem) ?? ''] ?? 'medium',
+        expectedImpact: CHECK_EXPECTED[checkForText(problem) ?? ''] ?? 'The buyer can act on what the page says without asking for it.',
+        service: CHECK_SERVICE[checkForText(problem) ?? ''] ?? '',
+        evidenceSource: 'assumption',
+        evidenceClass: 'assessed',
+        evidence: evidenceFor(page, accessDate, `Assessed from ${page.url}`, 'unverified_assumption'),
+        status: 'ai_generated',
+      })
       return
     }
     const problem = sentence(gap.gap)
@@ -442,6 +481,7 @@ export function buildStructured(input: StructureInput): { report: StructuredRepo
       expectedImpact: CHECK_EXPECTED[checkForText(problem) ?? ''] ?? 'The buyer can act on what the page says without asking for it.',
       service: CHECK_SERVICE[checkForText(problem) ?? ''] ?? '',
       evidenceSource: 'verified',
+      evidenceClass: 'quoted',
       evidence: evidenceFor(page, accessDate, quote, 'verified_website_content'),
       status: 'ai_generated',
     })
@@ -476,6 +516,7 @@ export function buildStructured(input: StructureInput): { report: StructuredRepo
       expectedImpact: CHECK_EXPECTED[check.id] ?? 'The buyer can act on what the page says without asking for it.',
       service: CHECK_SERVICE[check.id] ?? '',
       evidenceSource: 'missing',
+      evidenceClass: 'measured',
       evidence: evidenceFor(page, accessDate, '', 'missing_information'),
       status: 'ai_generated',
     })
