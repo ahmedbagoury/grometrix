@@ -1,19 +1,23 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import './audit.css'
+import { MessageCircle } from 'lucide-react'
 import {
   isUnknown,
   pageFor,
-  scanCounts,
   type ScanPage,
   type ScanReport,
 } from '@/domain/scan'
 import {
   actionPlan,
+  checkAnswer,
   everyFinding,
   readActions,
   type Finding,
   type PlannedAction,
 } from './reportModel'
+import { AUTHOR, gateReport, pageWasRead, reportCopy, reportFacts, sortFindings } from './reportGate'
+import { applyArabic, chromeFor } from './arabicEdition'
+import { countLabel } from '@/domain/reportChrome'
 
 /**
  * The audit report, as one page: five tabs over seventeen sections, a dark
@@ -23,6 +27,13 @@ import {
  * not read it. Nothing here is scored, estimated or filled in.
  */
 
+/** The report's own words, in the language on screen. Set by the switch at the top. */
+const LangContext = createContext<{ t: (text: string) => string; lang: 'en' | 'ar' }>({
+  t: (text: string) => text,
+  lang: 'en',
+})
+const useLang = () => useContext(LangContext)
+
 const TABS = [
   'Diagnosis & brief',
   'Journey & problems',
@@ -31,53 +42,85 @@ const TABS = [
   'Roadmap & method',
 ] as const
 
-const SPINE: { group: string; items: { n: number; title: string; tab: number }[] }[] = [
-  {
-    group: 'What the business is today',
-    items: [{ n: 1, title: 'Where it stands, in one page', tab: 1 }],
-  },
-  {
-    group: 'Diagnosis & brief',
-    items: [
-      { n: 2, title: 'Executive diagnosis', tab: 1 },
-      { n: 3, title: 'Who it serves', tab: 1 },
-      { n: 4, title: 'Pages read', tab: 1 },
-      { n: 5, title: 'What each page says', tab: 1 },
-      { n: 6, title: 'Evidence discipline', tab: 1 },
-    ],
-  },
-  {
-    group: 'Journey & problems',
-    items: [
-      { n: 7, title: 'The path a buyer takes', tab: 2 },
-      { n: 8, title: 'The findings', tab: 2 },
-    ],
-  },
-  {
-    group: 'Positioning & rivals',
-    items: [
-      { n: 9, title: 'What the pages claim', tab: 3 },
-      { n: 10, title: 'The comparison set', tab: 3 },
-      { n: 11, title: 'Where the comparison stops', tab: 3 },
-    ],
-  },
-  {
-    group: 'Content & language',
-    items: [
-      { n: 12, title: 'Language and copy', tab: 4 },
-      { n: 13, title: 'Structure and access', tab: 4 },
-    ],
-  },
-  {
-    group: 'Roadmap & method',
-    items: [
-      { n: 14, title: 'The plan, in three bands', tab: 5 },
-      { n: 15, title: 'What each fix needs', tab: 5 },
-      { n: 16, title: 'What this pass did not measure', tab: 5 },
-      { n: 17, title: 'What was reviewed and when', tab: 5 },
-    ],
-  },
-]
+type SpineItem = { n: number; title: string; tab: number }
+interface SpineGroup {
+  group: string
+  tab: number
+  range: string
+  items: SpineItem[]
+}
+
+/**
+ * The contents rail, built from what this report actually prints.
+ *
+ * A contents page that promises sections the report does not carry is the first
+ * thing a client notices, so the rail is derived from the same conditions the
+ * panels use and numbered in the order the sections appear.
+ */
+function buildSpine(report: ScanReport, findings: { section?: string; service?: string }[]): SpineGroup[] {
+  const hasSections = findings.some((finding) => finding.section)
+  const hasComparators = (report.competitors?.length ?? 0) > 0
+  const hasServices = findings.some((finding) => Boolean(finding.service))
+  const candidates: { group: string; tab: number; items: (string | false)[] }[] = [
+    {
+      group: 'Diagnosis & brief',
+      tab: 1,
+      items: [
+        'Verdict',
+        (report.moves?.length ?? 0) > 0 && 'What to do first',
+        'Where it stands, in one page',
+        'Executive diagnosis',
+        'Who it serves',
+        'Pages read',
+        'What each page says',
+        'Evidence discipline',
+      ],
+    },
+    {
+      group: 'Journey & problems',
+      tab: 2,
+      items: [!hasSections && 'The path a buyer takes', 'The findings'],
+    },
+    {
+      group: 'Positioning & rivals',
+      tab: 3,
+      items: [
+        'What the pages claim',
+        hasComparators && 'The comparison set',
+        hasComparators && 'Where the comparison stops',
+      ],
+    },
+    { group: 'Content & language', tab: 4, items: ['Language and copy', 'Structure and access'] },
+    {
+      group: 'Roadmap & method',
+      tab: 5,
+      items: ['The plan, in three bands', hasServices && 'What each fix needs', 'What this pass could not verify'],
+    },
+  ]
+  let n = 0
+  return candidates.map((group) => {
+    const titles = group.items.filter((title): title is string => Boolean(title))
+    const items = titles.map((title) => ({ n: ++n, title, tab: group.tab }))
+    const first = items[0]?.n ?? 0
+    const last = items[items.length - 1]?.n ?? first
+    const range =
+      items.length <= 1
+        ? String(first).padStart(2, '0')
+        : `${String(first).padStart(2, '0')}-${String(last).padStart(2, '0')}`
+    return { group: group.group, tab: group.tab, range, items }
+  })
+}
+
+/** The page's own heading, when the scan gave one it can print. */
+function pageHeading(page: { h1?: unknown }): string {
+  const value = page.h1
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object' && 'text' in (value as Record<string, unknown>)) {
+    const text = (value as { text?: unknown }).text
+    return typeof text === 'string' ? text : ''
+  }
+  return ''
+}
 
 function readDate(iso: string | undefined): string {
   if (!iso) return 'not recorded'
@@ -97,6 +140,14 @@ function plain(text: string): string {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&nbsp;/g, ' ')
+}
+
+/** A business name with the scan's own qualifiers taken out of it. */
+function brandName(name: string): string {
+  return String(name ?? '')
+    .replace(/\s*\(deterministic\)/gi, '')
+    .replace(/\s*\((preview|staging|test)\)/gi, '')
+    .trim()
 }
 
 function host(url: string): string {
@@ -137,44 +188,66 @@ function priorityChip(finding: Finding): 'critical' | 'high' | 'medium' | 'low' 
   return 'medium'
 }
 
+/** What a finding with no recorded priority is labelled by: how it is evidenced. */
+function evidenceWord(finding: Finding): string {
+  if (finding.evidence.kinds.includes('measured')) return 'measured'
+  if (finding.evidence.kinds.includes('quote')) return 'quoted'
+  return 'rendered'
+}
+
 function saysSomethingNew(line: string | undefined, title: string): boolean {
   const a = plain(line ?? '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase()
   const b = plain(title ?? '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase()
   if (!a) return false
-  if (a === b) return false
-  // A title is the opening of the sentence, cut at a word boundary. When it is a
-  // prefix of the line, the card would print the same sentence twice.
-  return !(a.startsWith(b) && b.length >= 40)
+  return a !== b
 }
 
 function Evidence({ report, finding }: { report: ScanReport; finding: Finding }) {
+  const { t } = useLang()
   const [broken, setBroken] = useState(false)
   const page = pageFor(report, finding.sourceUrl)
-  const shot = page?.screenshotUrl ?? null
-  const source = finding.sourceUrl ? host(finding.sourceUrl) : 'No page recorded'
-  const quote = finding.quote.trim()
+  const shot = finding.evidence.renderUrl ?? page?.screenshotUrl ?? null
+  const source = finding.sourceUrl ? host(finding.sourceUrl) : t('No page recorded')
+  const { quote, measured, measuredBy, kinds, absent } = finding.evidence
+  const mark = quote
+    ? 'Quoted from the page'
+    : measured
+      ? 'Measured on the page'
+      : absent
+        ? 'Checked, and not there'
+        : 'The page as it renders'
+
+  const body = (
+    <>
+      {measured ? (
+        <p className="meas">
+          <span className="measby">{plain(measuredBy || 'Measured on the page')}</span>
+          {plain(measured)}
+        </p>
+      ) : null}
+      {quote ? <p className="quoteline">&ldquo;{plain(quote)}&rdquo;</p> : null}
+      {absent ? (
+        <p className="meas">
+          <span className="measby">Requested in this pass</span>
+          {plain(absent.url)}
+          {absent.result && absent.result !== measured ? ` -> ${plain(absent.result)}` : ''}
+        </p>
+      ) : null}
+    </>
+  )
 
   if (shot && !broken) {
     return (
       <div className="v">
         <figure className="shot">
-          <img
-            src={shot}
-            alt={`Page capture of ${source}, taken by a third-party render service`}
-            loading="lazy"
-            onError={() => setBroken(true)}
-          />
+          <div className="frame">
+            <img src={shot} alt={`Render of ${source}`} onError={() => setBroken(true)} />
+            <span className={`mark${kinds.includes('measured') ? ' measured' : ''}`}>{mark}</span>
+          </div>
           <figcaption>
-            {quote ? (
-              <>&ldquo;{plain(quote)}&rdquo;</>
-            ) : finding.evidenceType === 'missing_information' ? (
-              <>No quotation: the finding is what the page does not have, measured on it.</>
-            ) : (
-              <>The page this point was read from.</>
-            )}
+            {body}
             <cite>
-              {source} &mdash; read {readDate(report.fetchedAt)} &mdash; capture by a third-party render service, not a
-              visual inspection by this tool
+              {source} &mdash; {absent ? 'checked' : 'read'} {readDate(absent?.at || report.fetchedAt)}
             </cite>
           </figcaption>
         </figure>
@@ -182,29 +255,14 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
     )
   }
 
-  if (!finding.sourceUrl) {
-    return (
-      <div className="v">
-        <div className="rests">No page is recorded behind this point, so it carries no quote and no render.</div>
-      </div>
-    )
-  }
-
+  // No render came back: the quote or the measurement stands on its own, with
+  // the page it was read from. Nothing is printed about the missing render.
   return (
     <div className="v">
-      <div className="rests">
-        The capture of this page did not come back from the render service, so the line below is quoted from the page text.
-      </div>
-      <div className="ev" style={{ marginTop: 10 }}>
-        {quote ? (
-          <>&ldquo;{plain(quote)}&rdquo;</>
-        ) : finding.evidenceType === 'missing_information' ? (
-          <>No quotation: the finding is what the page does not have, measured on it.</>
-        ) : (
-          <>The page this point was read from.</>
-        )}
+      <div className="ev">
+        {body}
         <cite>
-          {source} &mdash; read {readDate(report.fetchedAt)}
+          {source} &mdash; {absent ? 'checked' : 'read'} {readDate(absent?.at || report.fetchedAt)}
         </cite>
       </div>
     </div>
@@ -212,33 +270,66 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
 }
 
 function FindingCard({ report, finding }: { report: ScanReport; finding: Finding }) {
+  const { t } = useLang()
   return (
     <article className="finding">
       <div className="bar">
-        <span className={`chip ${priorityChip(finding)}`}>{finding.priority === 'none' ? 'unranked' : priorityChip(finding)}</span>
+        <span className={`chip ${finding.priority === 'none' ? 'evidence' : priorityChip(finding)}`}>
+          {finding.priority === 'none' ? evidenceWord(finding) : priorityChip(finding)}
+        </span>
       </div>
       <h4>{plain(finding.title)}</h4>
+      {finding.sentence ? <p className="card-sentence">{plain(finding.sentence)}</p> : null}
       <div className="rows">
         {saysSomethingNew(finding.observed, finding.title) ? (
           <>
-            <div className="k">What happens</div>
+            <div className="k">{t('What happens')}</div>
             <div className="v">{plain(finding.observed)}</div>
           </>
         ) : null}
-        <div className="k">Why it costs</div>
-        <div className="v">{plain(finding.impact) || 'The report did not record a separate cost for this one.'}</div>
-        <div className="k">Evidence</div>
+        <div className="k">{t('Why it costs')}</div>
+        <div className="v">
+          {finding.customer ? <p style={{ margin: 0 }}>{plain(finding.customer)}</p> : null}
+          {finding.business ? <p style={{ margin: '6px 0 0' }}>{plain(finding.business)}</p> : null}
+          {!finding.customer && !finding.business
+            ? plain(finding.impact) || 'The report did not record a separate cost for this one.'
+            : null}
+        </div>
+        <div className="k">{t('Evidence')}</div>
         <Evidence report={report} finding={finding} />
-        <div className="k">Fix</div>
+        <div className="k">{t('Fix')}</div>
         <div className="v">
           <div className="fix">
-            <div className="label">Do this</div>
+            <div className="label">{t('Do this')}</div>
             {plain(finding.closes)}
           </div>
         </div>
       </div>
     </article>
   )
+}
+
+/**
+ * The findings as the writer grouped them: one block per section, each carrying
+ * what that section proves and the rule it sets.
+ */
+function groupBySection(findings: Finding[]): { name: string; verdict: string; governance: string; findings: Finding[] }[] {
+  const groups: { name: string; verdict: string; governance: string; findings: Finding[] }[] = []
+  for (const finding of findings) {
+    const name = finding.section ?? ''
+    const existing = groups.find((group) => group.name === name)
+    if (existing) {
+      existing.findings.push(finding)
+      continue
+    }
+    groups.push({
+      name,
+      verdict: finding.sectionVerdict ?? '',
+      governance: finding.governance ?? '',
+      findings: [finding],
+    })
+  }
+  return groups
 }
 
 function Sect({
@@ -252,10 +343,11 @@ function Sect({
   children: ReactNode
   extra?: string
 }) {
+  const { t } = useLang()
   return (
     <section className={`sect${extra ? ` ${extra}` : ''}`}>
       <div className="sect-head">
-        <h3>{title}</h3>
+        <h3>{t(title)}</h3>
         {count ? <div className="count">{count}</div> : null}
       </div>
       {children}
@@ -264,18 +356,19 @@ function Sect({
 }
 
 function Scope({ reviewed, judged, notWhat }: { reviewed: string; judged: string; notWhat: string }) {
+  const { t } = useLang()
   return (
     <section className="sect scope">
       <div>
-        <h4>What was reviewed</h4>
+        <h4>{t('What was reviewed')}</h4>
         <p>{reviewed}</p>
       </div>
       <div>
-        <h4>How it was judged</h4>
+        <h4>{t('How it was judged')}</h4>
         <p>{judged}</p>
       </div>
       <div>
-        <h4>What this is not</h4>
+        <h4>{t('What this is not')}</h4>
         <p>{notWhat}</p>
       </div>
     </section>
@@ -283,20 +376,77 @@ function Scope({ reviewed, judged, notWhat }: { reviewed: string; judged: string
 }
 
 function Close({ verdict, next }: { verdict: string; next: string }) {
+  const { t } = useLang()
   return (
     <section className="close">
       <div>
-        <div className="label">Section verdict</div>
+        <div className="label">{t('Verdict')}</div>
         <h3>{verdict}</h3>
       </div>
       <div className="next">
-        <div className="label">Next step</div>
+        <div className="label">{t('Do this first')}</div>
         <p>{next}</p>
       </div>
     </section>
   )
 }
 
+function SpineList({
+  tab,
+  onPick,
+  spine,
+}: {
+  tab: number
+  onPick: (tab: number) => void
+  spine: SpineGroup[]
+}) {
+  const { t } = useLang()
+  return (
+    <ol>
+      {spine.map((group) => (
+        <li key={group.group} className={tab === group.tab ? 'grp on' : 'grp'}>
+          <span className="grp-head">
+            <span className="grp-name">{t(group.group)}</span>
+            <span className="grp-range">{group.range}</span>
+          </span>
+          <ul>
+            {group.items.map((item) => (
+              <li key={item.n}>
+                <button
+                  type="button"
+                  className={tab === item.tab ? 'sub on' : 'sub'}
+                  onClick={() => onPick(item.tab)}
+                >
+                  <span className="n">{String(item.n).padStart(2, '0')}</span>
+                  {t(item.title)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** The last block of the report: who wrote it, what he does, how to reach him. */
+function AuthorBlock() {
+  return (
+    <section className="author">
+      <div>
+        <p className="label">The audit is by</p>
+        <h3>{AUTHOR.name}</h3>
+        <p>{AUTHOR.what}</p>
+      </div>
+      <a className="wa" href={AUTHOR.contact} target="_blank" rel="noreferrer">
+        <MessageCircle size={18} aria-hidden />
+        <span>{AUTHOR.contactLabel}</span>
+      </a>
+    </section>
+  )
+}
+
+/** What a client sees instead of a report that failed its own assertions. */
 function PageTable({ pages }: { pages: ScanPage[] }) {
   return (
     <div className="matrix-wrap">
@@ -311,15 +461,27 @@ function PageTable({ pages }: { pages: ScanPage[] }) {
         </tr>
       </thead>
       <tbody>
-        {pages.map((page) => (
-          <tr key={page.url}>
-            <td>{host(page.url)}</td>
-            <td>{page.status ?? 'not reached'}</td>
-            <td>{page.words}</td>
-            <td>{page.prices.length ? page.prices.slice(0, 3).join(' · ') : 'none read'}</td>
-            <td>{page.hasForm ? 'yes' : 'no'}</td>
-          </tr>
-        ))}
+        {pages.map((page) => {
+          const read = pageWasRead(page)
+          return (
+            <tr key={page.url}>
+              <td>{host(page.url)}</td>
+              <td>{page.status ?? 'no answer'}</td>
+              {read ? (
+                <>
+                  <td>{page.words}</td>
+                  <td>{page.prices.length ? page.prices.slice(0, 3).join(' · ') : 'none read'}</td>
+                  <td>{page.hasForm ? 'yes' : 'no'}</td>
+                </>
+              ) : (
+                <td colSpan={3} className="unread">
+                  Not read: {page.error ? plain(page.error) : `the page answered ${page.status ?? 'nothing'}`}. Nothing is
+                  counted from it.
+                </td>
+              )}
+            </tr>
+          )
+        })}
       </tbody>
     </table>
 </div>
@@ -328,7 +490,7 @@ function PageTable({ pages }: { pages: ScanPage[] }) {
 
 export function AuditReport({
   name,
-  report,
+  report: reportIn,
   shareUrl,
   tools,
   initialTab = 1,
@@ -341,33 +503,43 @@ export function AuditReport({
 }) {
   const [tab, setTab] = useState(initialTab)
   const [copied, setCopied] = useState(false)
+  const [railOpen, setRailOpen] = useState(false)
+  // English by default. The switch changes the whole document, labels included.
+  const [lang, setLang] = useState<'en' | 'ar'>('en')
+  const report = useMemo(() => (lang === 'ar' ? applyArabic(reportIn) : reportIn), [reportIn, lang])
+  const t = useMemo(() => chromeFor(report, lang), [report, lang])
+  const hasArabic = Boolean(reportIn.ar)
 
-  const { findings, limits } = useMemo(() => everyFinding(report), [report])
+  const { findings: candidates, limits } = useMemo(() => everyFinding(report), [report])
+  // Every finding is sorted before a line of it is shown: the verified ones are the
+  // report, the rest are listed in their own section and never counted.
+  const sort = useMemo(() => sortFindings(report, candidates), [report, candidates])
+  const findings = sort.verified
+  const facts = useMemo(
+    () => reportFacts(report, findings, sort.unverified.length),
+    [report, findings, sort.unverified.length],
+  )
+  const say = useMemo(() => reportCopy(facts), [facts])
+  // The gate still runs on every finding and every sentence. It demotes rather than
+  // withholds, so the report always renders.
+  const gate = useMemo(() => gateReport(report, candidates, say), [report, candidates, say])
   const plan = useMemo(() => {
-    const unread = new Set(report.pages.filter((page) => page.status === null).map((page) => page.url))
+    const unread = new Set(report.pages.filter((page) => !pageWasRead(page)).map((page) => page.url))
     return actionPlan(readActions(report), findings, unread)
   }, [report, findings])
-  const counts = useMemo(() => scanCounts(report), [report])
 
-  const pagesRead = report.pages.filter((page) => page.status !== null && page.status < 400)
-  const unreadPages = report.pages.filter((page) => page.status === null || page.status >= 400)
-  const renders = report.pages.filter((page) => Boolean(page.screenshotUrl)).length
-  const withEvidence = findings.filter((finding) => finding.sourceUrl && finding.quote.trim()).length
+  // A wrong number is never printed: if the author assertions fail, the block is
+  // left out rather than shown wrong.
+  const authorOk = gate.issues.every((issue) => !issue.rule.startsWith('author'))
+  const pagesRead = report.pages.filter(pageWasRead)
+  const spine = buildSpine(report, findings)
+  const sectionCount = spine.reduce((total, group) => total + group.items.length, 0)
+  const rangeFor = (n: number) => spine.find((group) => group.tab === n)?.range ?? ''
   const top = findings[0]
   const first = plan[0]
   const services = Array.from(new Set(findings.map((finding) => finding.service).filter(Boolean)))
   const competitors = report.competitors ?? []
   const competitorsRead = competitors.filter((row) => row.reached)
-
-  const countsLine = [
-    `${pagesRead.length} page${pagesRead.length === 1 ? '' : 's'} read`,
-    `${findings.length} finding${findings.length === 1 ? '' : 's'}`,
-    competitorsRead.length
-      ? `${competitorsRead.length} competitor${competitorsRead.length === 1 ? '' : 's'} read`
-      : '',
-  ]
-    .filter(Boolean)
-    .join(', ')
 
   const copy = async () => {
     if (!shareUrl) return
@@ -382,12 +554,12 @@ export function AuditReport({
 
   const copyLabel = !shareUrl ? 'Client link not created' : copied ? 'Copied' : 'Copy report URL'
 
-  const verdictHeadline = top
-    ? top.title
-    : 'Nothing in what was read survived the evidence rule.'
-  const verdictBody = top
+  // The verdict is its own sentence about the whole pass. When the writer did not
+  // reach one, it falls back to the first finding rather than inventing a summary.
+  const verdictHeadline = report.verdict?.headline || (top ? top.title : 'No finding in this pass could carry evidence.')
+  const verdictBody = report.verdict?.body || (top
     ? top.impact.trim() || top.observed.trim()
-    : `The scan read ${pagesRead.length} page${pagesRead.length === 1 ? '' : 's'} and found no problem it could tie to a page and a quote. That is a reading of what is published, not a claim that nothing is wrong.`
+    : `The scan read ${say.counts}. Every candidate was checked against the page it came from and none of them could show one.`)
 
   const panel = (n: number, body: ReactNode) => (
     <div className={tab === n ? 'panel on' : 'panel'} id={`gx-p${n}`}>
@@ -396,7 +568,8 @@ export function AuditReport({
   )
 
   return (
-    <div className="gx">
+    <LangContext.Provider value={{ t, lang }}>
+    <div className="gx" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
       <header className="top">
         <div className="top-in">
           <div className="hcard">
@@ -404,7 +577,7 @@ export function AuditReport({
               <p className="eyebrow">
                 <span className="maker">Grometrix</span>
                 <span className="kind">
-                  <span className="sep">/</span>Strategic brand audit
+                  <span className="sep">/</span>{t('Strategic brand audit')}
                 </span>
               </p>
               <h1>{displayName(report, name)}</h1>
@@ -413,21 +586,34 @@ export function AuditReport({
                   {host(report.finalUrl || report.url)}
                 </a>
                 <span aria-hidden>·</span>
-                <span>Read {readDate(report.fetchedAt)}</span>
+                <span>{t('Read')} {readDate(report.fetchedAt)}</span>
               </p>
             </div>
             <div className="acts">
+              {hasArabic ? (
+                <button
+                  className="lang-switch"
+                  type="button"
+                  onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+                  aria-label={lang === 'ar' ? 'Show the report in English' : 'اعرض التقرير بالعربية'}
+                >
+                  {lang === 'ar' ? 'English' : 'العربية'}
+                </button>
+              ) : null}
               {tools}
               <button className="copy" type="button" onClick={() => void copy()} disabled={!shareUrl}>
-                <span>{copyLabel}</span>
+                <span>{t(copyLabel)}</span>
               </button>
               <button className="dl" type="button" onClick={() => window.print()}>
-                <span>Download PDF</span>
+                <span>{t('Print / Save as PDF')}</span>
               </button>
             </div>
           </div>
         </div>
         <div className="tabbar">
+          <button type="button" className="rail-open" onClick={() => setRailOpen(true)}>
+            {countLabel(sectionCount, 'sections', lang)}
+          </button>
           <nav className="tabs">
             {TABS.map((label, index) => (
               <button
@@ -436,7 +622,7 @@ export function AuditReport({
                 className={tab === index + 1 ? 'tab on' : 'tab'}
                 onClick={() => setTab(index + 1)}
               >
-                {String(index + 1).padStart(2, '0')} {label}
+                {String(index + 1).padStart(2, '0')} {t(label)}
               </button>
             ))}
           </nav>
@@ -445,77 +631,113 @@ export function AuditReport({
 
       <div className="shell">
         <aside className="spine">
-          <div className="label">The audit · 17 sections</div>
-          <ol>
-            {SPINE.map((group) => (
-              <li key={group.group} className="grp">
-                {group.group}
-                <ul>
-                  {group.items.map((item) => (
-                    <li key={item.n}>
-                      <button
-                        type="button"
-                        className={tab === item.tab ? 'sub on' : 'sub'}
-                        onClick={() => setTab(item.tab)}
-                      >
-                        <span className="n">{String(item.n).padStart(2, '0')}</span>
-                        {item.title}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ol>
+          <div className="label">{t('The report')} · {countLabel(sectionCount, 'sections', lang)}</div>
+          <SpineList tab={tab} onPick={setTab} spine={spine} />
           <div className="foot">
-            Every finding carries the page it was argued from. No scores, no estimates, no invented metrics.
+            Every finding carries its evidence: a quote, a measured value or a render of the page. No scores, no
+            estimates, no invented metrics.
           </div>
         </aside>
+
+        {railOpen ? (
+          <div className="rail-sheet" role="dialog" aria-label={`The ${sectionCount} sections`}>
+            <div className="rail-sheet-in">
+              <div className="rail-sheet-head">
+                <span className="label">{t('The report')} · {countLabel(sectionCount, 'sections', lang)}</span>
+                <button type="button" className="rail-close" onClick={() => setRailOpen(false)}>
+                  Close
+                </button>
+              </div>
+              <SpineList
+                tab={tab}
+                onPick={(next) => {
+                  setTab(next)
+                  setRailOpen(false)
+                }}
+                spine={spine}
+              />
+            </div>
+          </div>
+        ) : null}
 
         <main>
           {panel(
             1,
             <>
               <div className="crumb">
-                <span className="num">01 / 17</span>
-                <h2>Diagnosis &amp; brief</h2>
+                <span className="num">{t('Tab')} 01 · {t('sections')} {rangeFor(1)}</span>
+                <h2>{t('Diagnosis & brief')}</h2>
               </div>
               <p className="standfirst">
-                What the business is, what a buyer meets in the first ten minutes, and the findings that matter, each
-                one tied to the page it came from.
+                {t('What the business is, what a buyer meets in the first ten minutes, and the findings that matter, each one tied to the page it came from.')}
               </p>
 
               <article className="verdict">
                 <div>
-                  <div className="label">Verdict</div>
+                  <div className="label">{t('Verdict')}</div>
                   <h3>{verdictHeadline}</h3>
-                  <p className="say">{verdictBody}</p>
+                  {report.verdict ? null : <p className="say">{verdictBody}</p>}
                 </div>
                 <div className="pull">
-                  <div className="label">Do this first</div>
-                  <p>{first ? plain(first.text) : 'No ordered fix was recorded for this pass.'}</p>
+                  <div className="label">{t(report.verdict?.body ? 'The decision' : 'Do this first')}</div>
+                  <p>
+                    {report.verdict?.body
+                      ? plain(report.verdict.body)
+                      : first
+                        ? plain(first.text)
+                        : 'No ordered fix was recorded for this pass.'}
+                  </p>
                 </div>
               </article>
 
-              <Sect title="Where it stands, in one page" count={countsLine}>
+              {report.moves && report.moves.length > 0 ? (
+                <Sect title="What to do first" count={countLabel(report.moves.length, 'moves', lang)}>
+                  <p className="muted" style={{ marginTop: 0 }}>
+                    {t('In the order to do them. Each one names the finding it answers, what it takes, and what is different once it is done.')}
+                  </p>
+                  <ol className="moves">
+                    {report.moves.map((move, index) => (
+                      <li key={`${move.do}-${index}`} className="move">
+                        <div className="move-n">{String(index + 1).padStart(2, '0')}</div>
+                        <div className="move-body">
+                          <p className="move-do">{plain(move.do)}</p>
+                          <dl>
+                            <dt>{t('Answers')}</dt>
+                            <dd>{plain(move.answers)}</dd>
+                            <dt>{t('Takes')}</dt>
+                            <dd>{plain(move.effort)}</dd>
+                            <dt>{t('Done when')}</dt>
+                            <dd>{plain(move.after)}</dd>
+                          </dl>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </Sect>
+              ) : null}
+
+              <Sect title="Where it stands, in one page" count={say.counts}>
                 <p className="standfirst" style={{ marginTop: 0 }}>
                   {plain(report.business.whatItIs)}
                 </p>
                 <p className="muted" style={{ marginTop: 12 }}>
-                  {report.checks.length} checks ran across {report.pages.length} pages: {counts.passing} passed,{' '}
-                  {counts.failing} failed, {counts.unknown} could not be read.
+                  {say.checks}
                 </p>
+                {pagesRead.length === 0 ? (
+                  <p className="muted" style={{ marginTop: 12 }}>
+                    {`The body of ${host(report.finalUrl || report.url)} could not be read in this pass: it answered ${
+                      report.pages[0]?.status ?? 'nothing'
+                    }. What follows is what the pass could read without it, and nothing is claimed about what the site says.`}
+                  </p>
+                ) : null}
               </Sect>
 
               <Sect
                 title="Executive diagnosis"
-                count={findings.length === 1 ? '1 finding' : `${findings.length} findings`}
+                count={countLabel(findings.length, 'findings', lang)}
               >
                 {findings.length === 0 ? (
-                  <p className="muted">
-                    No problem survived the evidence rule in this pass: every candidate needed a page and a quote, and
-                    none had both.
-                  </p>
+                  <p className="muted">{say.evidence}</p>
                 ) : (
                   <ol style={{ margin: 0, paddingLeft: 20 }}>
                     {findings.slice(0, 4).map((finding) => (
@@ -550,8 +772,16 @@ export function AuditReport({
                     {report.pages.map((page) => (
                       <tr key={page.url}>
                         <td>{host(page.url)}</td>
-                        <td>{page.h1 ? plain(page.h1) : 'no heading read'}</td>
-                        <td>{page.description ? plain(page.description) : 'no description read'}</td>
+                        {pageWasRead(page) ? (
+                          <>
+                            <td>{pageHeading(page) ? plain(pageHeading(page)) : 'No heading'}</td>
+                            <td>{page.description ? plain(page.description) : 'No description'}</td>
+                          </>
+                        ) : (
+                          <td colSpan={2} className="unread">
+                            Not read: {page.error ? plain(page.error) : `the page answered ${page.status ?? 'nothing'}`}.
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -560,16 +790,15 @@ export function AuditReport({
               </Sect>
 
               <Sect title="Evidence discipline">
-                <p>
-                  {withEvidence} of {findings.length} findings carry both a page and a quote from it.{' '}
-                  {renders} of {report.pages.length} pages have a capture from a third-party render service; the rest are
-                  quoted from page text and say so on the card.
+                <p>{say.evidence}</p>
+                <p className="muted" style={{ marginTop: 8 }}>
+                  {say.renders} {say.unread}
                 </p>
               </Sect>
 
               <Scope
                 reviewed={`${pagesRead.length} page${pagesRead.length === 1 ? '' : 's'} of ${host(report.finalUrl || report.url)}${competitorsRead.length ? ` and ${competitorsRead.length} comparator${competitorsRead.length === 1 ? '' : 's'}` : ''}, read on ${readDate(report.fetchedAt)}.`}
-                judged="By reading the published pages, not by crawling. A finding is kept only where a page and a quote can be named; where the scan could not read a source, the card says so instead of guessing."
+                judged="By reading the published pages, not by crawling. A finding is kept only where it can show its evidence: a sentence quoted from the page, a value a check measured on it, or a render of it. A page that did not answer is shown as not read and counts for nothing."
                 notWhat="Not a score, not a benchmark, not a claim about sales or traffic. Nothing here is estimated or modelled."
               />
 
@@ -577,7 +806,7 @@ export function AuditReport({
                 verdict={
                   top
                     ? `${top.title} That is the one that decides whether the rest matter.`
-                    : 'The pages read hold no finding this pass can defend.'
+                    : 'No finding in this pass could carry evidence.'
                 }
                 next={first ? plain(first.text) : 'Read more of the site before deciding anything.'}
               />
@@ -588,13 +817,14 @@ export function AuditReport({
             2,
             <>
               <div className="crumb">
-                <span className="num">07 / 17</span>
-                <h2>Journey &amp; problems</h2>
+                <span className="num">{t('Tab')} 02 · {t('sections')} {rangeFor(2)}</span>
+                <h2>{t('Journey & problems')}</h2>
               </div>
               <p className="standfirst">
-                The pages in the order a buyer meets them, then every finding that survived the evidence rule.
+                {t('The pages in the order a buyer meets them, then every finding that carries its evidence.')}
               </p>
 
+              {findings.some((finding) => finding.section) ? null : (
               <Sect title="The path a buyer takes" count={`${report.pages.length} pages`}>
                 <div className="matrix-wrap">
 <table className="matrix">
@@ -610,19 +840,20 @@ export function AuditReport({
                       <tr key={page.url}>
                         <td>{host(page.url)}</td>
                         <td>
-                          {page.status === null
-                            ? 'not reached in this pass'
+                          {!pageWasRead(page)
+                            ? `Not read: ${page.error ? plain(page.error) : `the page answered ${page.status ?? 'nothing'}`}.`
                             : `${page.words} words${page.prices.length ? ', prices shown' : ', no price shown'}${page.hasForm ? ', a form' : ''}`}
                         </td>
                         <td>
-                          {[
-                            page.status === null ? 'the page did not answer' : '',
-                            page.description ? '' : 'no description',
-                            page.h1 ? '' : 'no heading',
-                            page.imagesWithoutAlt > 0 ? `${page.imagesWithoutAlt} images without alt text` : '',
-                          ]
-                            .filter(Boolean)
-                            .join('; ') || 'nothing recorded'}
+                          {!pageWasRead(page)
+                            ? 'nothing is claimed from a page that did not answer'
+                            : [
+                                page.description ? '' : 'no description',
+                                pageHeading(page) ? '' : 'no heading',
+                                page.imagesWithoutAlt > 0 ? `${page.imagesWithoutAlt} images without alt text` : '',
+                              ]
+                                .filter(Boolean)
+                                .join('; ') || 'nothing recorded'}
                         </td>
                       </tr>
                     ))}
@@ -630,17 +861,63 @@ export function AuditReport({
                 </table>
 </div>
               </Sect>
+              )}
 
               <Sect
                 title="The findings"
-                count={findings.length === 1 ? '1 finding' : `${findings.length} findings`}
+                count={countLabel(findings.length, 'findings', lang)}
               >
                 {findings.length === 0 ? (
-                  <p className="muted">No finding in this pass had both a page and a quote behind it.</p>
+                  <p className="muted">{say.evidence}</p>
                 ) : (
-                  findings.map((finding) => <FindingCard key={finding.id} report={report} finding={finding} />)
+                  groupBySection(findings).map((group) => (
+                    <div key={group.name || 'findings'} className="finding-group">
+                      {group.name ? (
+                        <div className="group-head">
+                          <h3>{plain(group.name)}</h3>
+                          {group.verdict ? <p className="say">{plain(group.verdict)}</p> : null}
+                          {group.governance ? (
+                            <p className="muted">
+                              {t('The rule from here')}: {plain(group.governance)}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {group.findings.map((finding) => (
+                        <FindingCard key={finding.id} report={report} finding={finding} />
+                      ))}
+                    </div>
+                  ))
                 )}
               </Sect>
+
+
+              {report.copy && report.copy.length > 0 ? (
+                <Sect title="The copy, written" count={countLabel(report.copy.length, 'blocks', lang)}>
+                  <p className="muted" style={{ marginTop: 0 }}>
+                    {t('The line that runs today, and the line to publish instead. Facts the brand has to supply are in brackets, and the PDF prints the language on screen.')}
+                  </p>
+                  {report.copy.map((item) => (
+                    <div key={item.block} className="copy-block">
+                      <div className="label">{t(item.block)}</div>
+                      <p className="copy-current">
+                        {t('Runs today')}:{' '}
+                        <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>
+                          {item.current ? `“${plain(item.current)}”` : '—'}
+                        </span>
+                      </p>
+                      <p className="copy-new" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
+                        {plain(lang === 'ar' ? item.arabic : item.english)}
+                      </p>
+                      {item.placeholders.length ? (
+                        <p className="copy-needs">
+                          {t('The brand supplies')}: {item.placeholders.join(' · ')}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                </Sect>
+              ) : null}
 
               <Scope
                 reviewed={`The pages listed above, read on ${readDate(report.fetchedAt)}.`}
@@ -649,7 +926,10 @@ export function AuditReport({
               />
 
               <Close
-                verdict={top ? `The problems sit where the buyer has to work something out alone: ${top.title.toLowerCase()}` : 'Nothing in this pass rises above the evidence rule.'}
+                verdict={
+                  report.verdict?.headline ||
+                  (top ? top.title : 'No finding in this pass could carry evidence.')
+                }
                 next={first ? first.text : 'Read more of the site before acting.'}
               />
             </>,
@@ -659,8 +939,8 @@ export function AuditReport({
             3,
             <>
               <div className="crumb">
-                <span className="num">09 / 17</span>
-                <h2>Positioning &amp; rivals</h2>
+                <span className="num">{t('Tab')} 03 · {t('sections')} {rangeFor(3)}</span>
+                <h2>{t('Positioning & rivals')}</h2>
               </div>
               <p className="standfirst">
                 What the business says it is, in its own words, and how it measures against the peers this pass could
@@ -681,7 +961,7 @@ export function AuditReport({
                     {report.pages.map((page) => (
                       <tr key={page.url}>
                         <td>{host(page.url)}</td>
-                        <td>{page.h1 ? `“${plain(page.h1)}”` : 'no heading published'}</td>
+                        <td>{pageHeading(page) ? `“${plain(pageHeading(page))}”` : 'no heading published'}</td>
                         <td>{page.description ? `“${plain(page.description)}”` : 'no description published'}</td>
                       </tr>
                     ))}
@@ -690,9 +970,10 @@ export function AuditReport({
 </div>
               </Sect>
 
+              {competitors.length === 0 ? null : (
               <Sect
                 title="The comparison set"
-                count={competitors.length ? `${competitorsRead.length} of ${competitors.length} read` : 'none'}
+                count={`${competitorsRead.length} of ${competitors.length} read`}
               >
                 {competitors.length === 0 ? (
                   <p className="muted">
@@ -705,9 +986,19 @@ export function AuditReport({
                     <thead>
                       <tr>
                         <th>Check</th>
-                        <th>{name}</th>
+                        <th>
+                          <span className="cmp-name">{brandName(name)}</span>
+                          <a className="cmp-domain" href={report.finalUrl || report.url} target="_blank" rel="noreferrer">
+                            {host(report.finalUrl || report.url)}
+                          </a>
+                        </th>
                         {competitors.map((row) => (
-                          <th key={row.url}>{row.businessName || host(row.url)}</th>
+                          <th key={row.url}>
+                            <span className="cmp-name">{brandName(row.businessName || host(row.url))}</span>
+                            <a className="cmp-domain" href={row.finalUrl || row.url} target="_blank" rel="noreferrer">
+                              {host(row.finalUrl || row.url)}
+                            </a>
+                          </th>
                         ))}
                       </tr>
                     </thead>
@@ -715,12 +1006,12 @@ export function AuditReport({
                       {report.checks.map((check) => (
                         <tr key={check.id}>
                           <td>{check.label}</td>
-                          <td>{check.state === 'pass' ? 'yes' : check.state === 'fail' ? 'no' : 'not read'}</td>
+                          <td>{checkAnswer(check.id, check.state)}</td>
                           {competitors.map((row) => {
                             const own = row.checks.find((item) => item.id === check.id)
                             return (
                               <td key={row.url}>
-                                {!row.reached ? 'not reached' : !own ? 'not read' : own.state === 'pass' ? 'yes' : own.state === 'fail' ? 'no' : 'not read'}
+                                {!row.reached || !own ? 'Not read' : checkAnswer(check.id, own.state)}
                               </td>
                             )
                           })}
@@ -731,17 +1022,13 @@ export function AuditReport({
 </div>
                 )}
               </Sect>
+              )}
 
-              <Sect title="Where the comparison stops">
-                <p>
-                  {competitors.length === 0
-                    ? 'No peer was read, so no comparison is claimed.'
-                    : competitors
-                        .filter((row) => !row.reached)
-                        .map((row) => `${row.businessName || host(row.url)} did not answer`)
-                        .join('; ') || 'Every comparator answered and was read with the same checks.'}
-                </p>
-              </Sect>
+              {competitors.length === 0 ? null : (
+                <Sect title="Where the comparison stops">
+                  <p>{say.comparison}</p>
+                </Sect>
+              )}
 
               <Scope
                 reviewed={
@@ -768,8 +1055,8 @@ export function AuditReport({
             4,
             <>
               <div className="crumb">
-                <span className="num">12 / 17</span>
-                <h2>Content &amp; language</h2>
+                <span className="num">{t('Tab')} 04 · {t('sections')} {rangeFor(4)}</span>
+                <h2>{t('Content & language')}</h2>
               </div>
               <p className="standfirst">
                 What the copy carries, in which language, and what the page structure does to a reader who arrives
@@ -778,9 +1065,8 @@ export function AuditReport({
 
               <Sect title="Language and copy">
                 <p>
-                  {report.pages.length} pages were read, {report.pages.reduce((total, page) => total + page.words, 0)} words
-                  in total. The scan records the language of a page only when the page declares it, so this pass does not
-                  claim which language carries which job beyond what is quoted below.
+                  {say.language} The scan records the language of a page only when the page declares it, so this pass
+                  does not claim which language carries which job beyond what is quoted below.
                 </p>
                 <div className="matrix-wrap">
 <table className="matrix">
@@ -819,9 +1105,17 @@ export function AuditReport({
                     {report.pages.map((page) => (
                       <tr key={page.url}>
                         <td>{host(page.url)}</td>
-                        <td>{page.h1 ? 'present' : 'missing'}</td>
-                        <td>{page.images}</td>
-                        <td>{page.imagesWithoutAlt}</td>
+                        {pageWasRead(page) ? (
+                          <>
+                            <td>{pageHeading(page) ? 'Present' : 'Missing'}</td>
+                            <td>{page.images}</td>
+                            <td>{page.imagesWithoutAlt}</td>
+                          </>
+                        ) : (
+                          <td colSpan={3} className="unread">
+                            Not read: {page.error ? plain(page.error) : `the page answered ${page.status ?? 'nothing'}`}.
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -846,8 +1140,8 @@ export function AuditReport({
             5,
             <>
               <div className="crumb">
-                <span className="num">14 / 17</span>
-                <h2>Roadmap &amp; method</h2>
+                <span className="num">{t('Tab')} 05 · {t('sections')} {rangeFor(5)}</span>
+                <h2>{t('Roadmap & method')}</h2>
               </div>
               <p className="standfirst">
                 The order to do it in, what each step needs, and what this pass did not look at.
@@ -877,26 +1171,45 @@ export function AuditReport({
                 )}
               </Sect>
 
-              <Sect title="What each fix needs">
-                {services.length === 0 ? (
-                  <p className="muted">No service was named, because no finding justified one.</p>
-                ) : (
+              {services.length === 0 ? null : (
+                <Sect title="What each fix needs">
                   <ul style={{ margin: 0, paddingLeft: 20 }}>
                     {services.map((service) => (
                       <li key={service}>{service}</li>
                     ))}
                   </ul>
-                )}
-              </Sect>
+                </Sect>
+              )}
 
-              <Sect title="What this pass did not measure">
-                {limits.length === 0 ? (
+              <Sect
+                title="What this pass could not verify"
+                count={
+                  sort.unverified.length + sort.failed.length === 0
+                    ? undefined
+                    : `${sort.unverified.length + sort.failed.length} items`
+                }
+              >
+                <p className="muted" style={{ marginTop: 0 }}>
+                  {say.unverified}
+                </p>
+                {sort.unverified.length === 0 && sort.failed.length === 0 && limits.length === 0 ? (
                   <p className="muted">
-                    Every item the scan produced carried a page and a quote. What it did not look at is listed under
-                    section 17.
+                    Every item the scan produced carried its evidence. What it did not look at is listed under section 17.
                   </p>
                 ) : (
                   <ul style={{ margin: 0, paddingLeft: 20 }}>
+                    {sort.unverified.map((verdict) => (
+                      <li key={verdict.finding.id} style={{ marginBottom: 8 }}>
+                        <strong>{plain(verdict.finding.title)}</strong>
+                        <span className="muted"> &mdash; {plain(verdict.reason)}</span>
+                      </li>
+                    ))}
+                    {sort.failed.map((verdict) => (
+                      <li key={verdict.finding.id} style={{ marginBottom: 8 }}>
+                        <strong>{plain(verdict.finding.title)}</strong>
+                        <span className="muted"> &mdash; dropped, because {plain(verdict.reason)}</span>
+                      </li>
+                    ))}
                     {limits.map((limit) => (
                       <li key={limit.id}>{plain(limit.observed || limit.title)}</li>
                     ))}
@@ -905,7 +1218,7 @@ export function AuditReport({
               </Sect>
 
               <Scope
-                reviewed={`${pagesRead.length} page${pagesRead.length === 1 ? '' : 's'} read, ${unreadPages.length} not reached, ${competitorsRead.length} competitor${competitorsRead.length === 1 ? '' : 's'} read, on ${readDate(report.fetchedAt)}.`}
+                reviewed={`${say.scope} Read on ${readDate(report.fetchedAt)}.`}
                 judged="By reading, not by crawling. Every claim in this report points at a page that was read."
                 notWhat="Not a full brand audit. A brand audit reads social, creator output, competitors and sales; this pass read published pages only."
               />
@@ -914,10 +1227,13 @@ export function AuditReport({
                 verdict="The path and the language rule first; everything else gets cheaper once the buyer can act."
                 next={first ? first.text : 'Read the site again once the first fix ships.'}
               />
+
+              {authorOk ? <AuthorBlock /> : null}
             </>,
           )}
         </main>
       </div>
     </div>
+    </LangContext.Provider>
   )
 }
