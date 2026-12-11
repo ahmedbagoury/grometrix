@@ -138,6 +138,8 @@ export interface StructureInput {
   }[]
   competitors: { url: string; businessName: string; reached: boolean }[]
   modelUsed: boolean
+  /** The words each page carried, for checking a quotation against the page. */
+  pageTexts?: Record<string, string>
   /** The buyer-cost sentence per check, owned by the caller so the copy lives in one place. */
   buyerCost: Record<string, string>
   checkPriority: Record<string, string>
@@ -284,7 +286,15 @@ function overlap(a: Set<string>, b: Set<string>): number {
  * spec requires. Kept in step by src/tests/scan-structure.test.ts, which runs one
  * fixture through both.
  */
-export function validateFinding(finding: StructuredFinding, knownUrls: string[]): Rejection | null {
+function flatten(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff ]+/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+export function validateFinding(
+  finding: StructuredFinding,
+  knownUrls: string[],
+  pageTexts: Record<string, string> = {},
+): Rejection | null {
   if (!clean(finding.title)) return { index: -1, reason: 'Finding title is required.' }
   if (!CATEGORIES.has(finding.category)) return { index: -1, reason: `Unknown category "${finding.category}".` }
   if (!clean(finding.problem)) return { index: -1, reason: 'Describe the problem.' }
@@ -301,8 +311,26 @@ export function validateFinding(finding: StructuredFinding, knownUrls: string[])
     if (!ref.url) return { index: -1, reason: 'An evidence reference has no page URL.' }
     if (!knownUrls.includes(ref.url)) return { index: -1, reason: `Evidence cites a page that was not read: ${ref.url}` }
     if (!EVIDENCE_TYPES.includes(ref.evidenceType)) return { index: -1, reason: `Unknown evidence type "${ref.evidenceType}".` }
-    if (ref.evidenceType === 'verified_website_content' && !clean(ref.quote)) {
-      return { index: -1, reason: 'A verified finding must quote the page it cites.' }
+    if (ref.evidenceType === 'verified_website_content') {
+      if (!clean(ref.quote)) return { index: -1, reason: 'A verified finding must quote the page it cites.' }
+      // "not known" is what the writer says when it found nothing, not words on the
+      // page: it cannot stand as a quotation from a page.
+      if (/^(not known|unknown|n\/a|none|-+|not stated)$/i.test(clean(ref.quote))) {
+        return { index: -1, reason: 'A verified finding quotes "not known", which is not a quotation from the page.' }
+      }
+      // The quotation has to be on the page. A writer that summarises instead of
+      // quoting produces a finding that looks evidenced and is not.
+      const page = pageTexts[ref.url]
+      if (page) {
+        const quote = flatten(ref.quote)
+        const body = flatten(page)
+        const words = quote.split(' ').filter((word) => word.length > 3)
+        const shortest = words.slice(0, 8).join(' ')
+        const onPage = quote.length > 12 && (body.includes(quote) || (shortest.length > 12 && body.includes(shortest)))
+        if (!onPage) {
+          return { index: -1, reason: `The quotation is not on the page it cites: "${clean(ref.quote, 60)}"` }
+        }
+      }
     }
     if (!ref.accessDate) return { index: -1, reason: 'An evidence reference has no access date.' }
   }
@@ -374,7 +402,7 @@ export function buildStructured(input: StructureInput): { report: StructuredRepo
   const findings: StructuredFinding[] = []
 
   const push = (finding: StructuredFinding) => {
-    const failure = validateFinding(finding, knownUrls)
+    const failure = validateFinding(finding, knownUrls, input.pageTexts ?? {})
     if (failure) {
       rejected.push({ index: findings.length, reason: `${finding.title || 'Untitled'}: ${failure.reason}` })
       return

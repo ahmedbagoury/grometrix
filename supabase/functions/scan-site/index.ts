@@ -1337,7 +1337,16 @@ Deno.serve(async (request: Request) => {
   const pages: PageResult[] = [home]
   // 800 characters a page, not 2000: the free tier meters tokens per minute, and
   // a request that carries the whole page is refused before the model reads it.
-  const excerpts: { url: string; text: string }[] = [{ url: home.url, text: textOf(homeFetch.text).slice(0, 800) }]
+  // How much of each page the model reads. The free tier meters tokens per
+  // minute (8,000 in), so the budget goes where a finding comes from: the home
+  // page carries the headline and the offer, a menu or shop page carries the
+  // products, and a policy page only has to prove it exists.
+  const excerptBudget = (kind: string): number =>
+    kind === 'home' ? 1400 : kind === 'menu' || kind === 'shop' ? 900 : 400
+  const excerpts: { url: string; text: string }[] = [{ url: home.url, text: textOf(homeFetch.text).slice(0, excerptBudget('home')) }]
+  // The words each page actually carries, kept so a quotation can be checked
+  // against the page instead of taken on trust from the writer.
+  const pageTexts: Record<string, string> = { [home.url]: textOf(homeFetch.text) }
   // Every link on every page read, so a policy page a buyer can reach from the
   // footer is known even when it is not the page we happened to read.
   const allLinks: { href: string; text: string }[] = [...links]
@@ -1365,7 +1374,8 @@ Deno.serve(async (request: Request) => {
       continue
     }
     pages.push(analysePage(fetched.text, fetched.finalUrl, candidate.kind, fetched.status))
-    excerpts.push({ url: fetched.finalUrl, text: textOf(fetched.text).slice(0, 800) })
+    excerpts.push({ url: fetched.finalUrl, text: textOf(fetched.text).slice(0, excerptBudget(candidate.kind)) })
+    pageTexts[fetched.finalUrl] = textOf(fetched.text)
     allLinks.push(...linksIn(fetched.text, fetched.finalUrl))
   }
 
@@ -1583,6 +1593,7 @@ Deno.serve(async (request: Request) => {
       reached: entry.reached,
     })),
     modelUsed,
+    pageTexts,
     buyerCost: BUYER_COST,
     checkPriority: CHECK_PRIORITY,
   })

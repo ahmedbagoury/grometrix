@@ -195,3 +195,41 @@ describe('one defect is one finding', () => {
     expect(alt[0].evidenceSource).toBe('verified')
   })
 })
+
+describe('a quotation has to be on the page', () => {
+  it('refuses a finding whose quote the page never carried', () => {
+    const { report, rejected } = buildStructured(
+      fixture({
+        pageTexts: { 'https://example.test/shop': 'Shop Our sandwiches are made fresh every morning Order now' },
+        gaps: [
+          {
+            gap: 'The shop page hides its prices. Impact: A buyer cannot compare. Priority: high.',
+            closes: 'Show a price on each product.',
+            sourceUrl: 'https://example.test/shop',
+            quote: 'No trust signals present on the shop page.',
+          },
+        ],
+      }),
+    )
+    const verified = report.findings.filter((finding) => finding.evidence[0].evidenceType === 'verified_website_content')
+    expect(verified).toHaveLength(0)
+    expect(rejected.some((entry) => /not on the page it cites/.test(entry.reason))).toBe(true)
+  })
+
+  it('keeps a finding whose quote is on the page', () => {
+    const { report } = buildStructured(
+      fixture({
+        pageTexts: { 'https://example.test/shop': 'Shop Our sandwiches are made fresh every morning Order now' },
+        gaps: [
+          {
+            gap: 'The shop page says nothing about delivery. Impact: A buyer cannot plan. Priority: medium.',
+            closes: 'Add a delivery window.',
+            sourceUrl: 'https://example.test/shop',
+            quote: 'Our sandwiches are made fresh every morning',
+          },
+        ],
+      }),
+    )
+    expect(report.findings.some((finding) => finding.evidence[0].evidenceType === 'verified_website_content')).toBe(true)
+  })
+})
