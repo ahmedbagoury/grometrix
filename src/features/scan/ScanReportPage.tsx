@@ -9,6 +9,7 @@ import { Card, CardBody, CardHeader, PageHeader } from '@/components/ui/Card'
 import { LoadingBlock } from '@/components/ui/States'
 import { useToast } from '@/components/ui/Toast'
 import { isUnknown, type ScanReport, type SiteScan } from '@/domain/scan'
+import { ScanFrame } from './ScanFrame'
 
 /**
  * The report page: the Tova structure, in the app.
@@ -152,16 +153,17 @@ export function ScanReportPage() {
   }
 
   return (
-    <div className="mx-auto max-w-[1320px]">
+    <ScanFrame current="report" bleed>
+      <div className="px-4 pt-6 sm:px-6">
       <PageHeader
         title="Website audit"
         breadcrumb={
           <span className="flex items-center gap-3">
             <Link to="/scan" className="hover:text-ink">
-              ← Another site
+              ← Read another site
             </Link>
-            <Link to="/admin" className="hover:text-ink">
-              Consultant workspace
+            <Link to="/scan#history" className="hover:text-ink">
+              Your reports
             </Link>
           </span>
         }
@@ -220,7 +222,9 @@ export function ScanReportPage() {
         </CardBody>
       </Card>
 
+      </div>
+
       <AuditReport name={scan.businessName} report={report} shareUrl={shareUrl || undefined} />
-    </div>
+    </ScanFrame>
   )
 }
