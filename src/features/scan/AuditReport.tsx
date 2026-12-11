@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import './audit.css'
 import { MessageCircle } from 'lucide-react'
 import {
@@ -16,6 +16,8 @@ import {
   type PlannedAction,
 } from './reportModel'
 import { AUTHOR, gateReport, pageWasRead, reportCopy, reportFacts, sortFindings } from './reportGate'
+import { applyArabic, chromeFor } from './arabicEdition'
+import { countLabel } from '@/domain/reportChrome'
 
 /**
  * The audit report, as one page: five tabs over seventeen sections, a dark
@@ -25,6 +27,13 @@ import { AUTHOR, gateReport, pageWasRead, reportCopy, reportFacts, sortFindings 
  * not read it. Nothing here is scored, estimated or filled in.
  */
 
+/** The report's own words, in the language on screen. Set by the switch at the top. */
+const LangContext = createContext<{ t: (text: string) => string; lang: 'en' | 'ar' }>({
+  t: (text: string) => text,
+  lang: 'en',
+})
+const useLang = () => useContext(LangContext)
+
 const TABS = [
   'Diagnosis & brief',
   'Journey & problems',
@@ -33,60 +42,85 @@ const TABS = [
   'Roadmap & method',
 ] as const
 
-const SPINE: { group: string; tab: number; range: string; items: { n: number; title: string; tab: number }[] }[] = [
-  {
-    group: 'Diagnosis & brief',
-    tab: 1,
-    range: '01-06',
-    items: [
-      { n: 1, title: 'Where it stands, in one page', tab: 1 },
-      { n: 2, title: 'Executive diagnosis', tab: 1 },
-      { n: 3, title: 'Who it serves', tab: 1 },
-      { n: 4, title: 'Pages read', tab: 1 },
-      { n: 5, title: 'What each page says', tab: 1 },
-      { n: 6, title: 'Evidence discipline', tab: 1 },
-    ],
-  },
-  {
-    group: 'Journey & problems',
-    tab: 2,
-    range: '07-08',
-    items: [
-      { n: 7, title: 'The path a buyer takes', tab: 2 },
-      { n: 8, title: 'The findings', tab: 2 },
-    ],
-  },
-  {
-    group: 'Positioning & rivals',
-    tab: 3,
-    range: '09-11',
-    items: [
-      { n: 9, title: 'What the pages claim', tab: 3 },
-      { n: 10, title: 'The comparison set', tab: 3 },
-      { n: 11, title: 'Where the comparison stops', tab: 3 },
-    ],
-  },
-  {
-    group: 'Content & language',
-    tab: 4,
-    range: '12-13',
-    items: [
-      { n: 12, title: 'Language and copy', tab: 4 },
-      { n: 13, title: 'Structure and access', tab: 4 },
-    ],
-  },
-  {
-    group: 'Roadmap & method',
-    tab: 5,
-    range: '14-17',
-    items: [
-      { n: 14, title: 'The plan, in three bands', tab: 5 },
-      { n: 15, title: 'What each fix needs', tab: 5 },
-      { n: 16, title: 'What this pass did not measure', tab: 5 },
-      { n: 17, title: 'What was reviewed and when', tab: 5 },
-    ],
-  },
-]
+type SpineItem = { n: number; title: string; tab: number }
+interface SpineGroup {
+  group: string
+  tab: number
+  range: string
+  items: SpineItem[]
+}
+
+/**
+ * The contents rail, built from what this report actually prints.
+ *
+ * A contents page that promises sections the report does not carry is the first
+ * thing a client notices, so the rail is derived from the same conditions the
+ * panels use and numbered in the order the sections appear.
+ */
+function buildSpine(report: ScanReport, findings: { section?: string; service?: string }[]): SpineGroup[] {
+  const hasSections = findings.some((finding) => finding.section)
+  const hasComparators = (report.competitors?.length ?? 0) > 0
+  const hasServices = findings.some((finding) => Boolean(finding.service))
+  const candidates: { group: string; tab: number; items: (string | false)[] }[] = [
+    {
+      group: 'Diagnosis & brief',
+      tab: 1,
+      items: [
+        'Verdict',
+        (report.moves?.length ?? 0) > 0 && 'What to do first',
+        'Where it stands, in one page',
+        'Executive diagnosis',
+        'Who it serves',
+        'Pages read',
+        'What each page says',
+        'Evidence discipline',
+      ],
+    },
+    {
+      group: 'Journey & problems',
+      tab: 2,
+      items: [!hasSections && 'The path a buyer takes', 'The findings'],
+    },
+    {
+      group: 'Positioning & rivals',
+      tab: 3,
+      items: [
+        'What the pages claim',
+        hasComparators && 'The comparison set',
+        hasComparators && 'Where the comparison stops',
+      ],
+    },
+    { group: 'Content & language', tab: 4, items: ['Language and copy', 'Structure and access'] },
+    {
+      group: 'Roadmap & method',
+      tab: 5,
+      items: ['The plan, in three bands', hasServices && 'What each fix needs', 'What this pass could not verify'],
+    },
+  ]
+  let n = 0
+  return candidates.map((group) => {
+    const titles = group.items.filter((title): title is string => Boolean(title))
+    const items = titles.map((title) => ({ n: ++n, title, tab: group.tab }))
+    const first = items[0]?.n ?? 0
+    const last = items[items.length - 1]?.n ?? first
+    const range =
+      items.length <= 1
+        ? String(first).padStart(2, '0')
+        : `${String(first).padStart(2, '0')}-${String(last).padStart(2, '0')}`
+    return { group: group.group, tab: group.tab, range, items }
+  })
+}
+
+/** The page's own heading, when the scan gave one it can print. */
+function pageHeading(page: { h1?: unknown }): string {
+  const value = page.h1
+  if (typeof value === 'string') return value
+  if (value && typeof value === 'object' && 'text' in (value as Record<string, unknown>)) {
+    const text = (value as { text?: unknown }).text
+    return typeof text === 'string' ? text : ''
+  }
+  return ''
+}
 
 function readDate(iso: string | undefined): string {
   if (!iso) return 'not recorded'
@@ -169,10 +203,11 @@ function saysSomethingNew(line: string | undefined, title: string): boolean {
 }
 
 function Evidence({ report, finding }: { report: ScanReport; finding: Finding }) {
+  const { t } = useLang()
   const [broken, setBroken] = useState(false)
   const page = pageFor(report, finding.sourceUrl)
   const shot = finding.evidence.renderUrl ?? page?.screenshotUrl ?? null
-  const source = finding.sourceUrl ? host(finding.sourceUrl) : 'No page recorded'
+  const source = finding.sourceUrl ? host(finding.sourceUrl) : t('No page recorded')
   const { quote, measured, measuredBy, kinds, absent } = finding.evidence
   const mark = quote
     ? 'Quoted from the page'
@@ -235,6 +270,7 @@ function Evidence({ report, finding }: { report: ScanReport; finding: Finding })
 }
 
 function FindingCard({ report, finding }: { report: ScanReport; finding: Finding }) {
+  const { t } = useLang()
   return (
     <article className="finding">
       <div className="bar">
@@ -243,27 +279,57 @@ function FindingCard({ report, finding }: { report: ScanReport; finding: Finding
         </span>
       </div>
       <h4>{plain(finding.title)}</h4>
+      {finding.sentence ? <p className="card-sentence">{plain(finding.sentence)}</p> : null}
       <div className="rows">
         {saysSomethingNew(finding.observed, finding.title) ? (
           <>
-            <div className="k">What happens</div>
+            <div className="k">{t('What happens')}</div>
             <div className="v">{plain(finding.observed)}</div>
           </>
         ) : null}
-        <div className="k">Why it costs</div>
-        <div className="v">{plain(finding.impact) || 'The report did not record a separate cost for this one.'}</div>
-        <div className="k">Evidence</div>
+        <div className="k">{t('Why it costs')}</div>
+        <div className="v">
+          {finding.customer ? <p style={{ margin: 0 }}>{plain(finding.customer)}</p> : null}
+          {finding.business ? <p style={{ margin: '6px 0 0' }}>{plain(finding.business)}</p> : null}
+          {!finding.customer && !finding.business
+            ? plain(finding.impact) || 'The report did not record a separate cost for this one.'
+            : null}
+        </div>
+        <div className="k">{t('Evidence')}</div>
         <Evidence report={report} finding={finding} />
-        <div className="k">Fix</div>
+        <div className="k">{t('Fix')}</div>
         <div className="v">
           <div className="fix">
-            <div className="label">Do this</div>
+            <div className="label">{t('Do this')}</div>
             {plain(finding.closes)}
           </div>
         </div>
       </div>
     </article>
   )
+}
+
+/**
+ * The findings as the writer grouped them: one block per section, each carrying
+ * what that section proves and the rule it sets.
+ */
+function groupBySection(findings: Finding[]): { name: string; verdict: string; governance: string; findings: Finding[] }[] {
+  const groups: { name: string; verdict: string; governance: string; findings: Finding[] }[] = []
+  for (const finding of findings) {
+    const name = finding.section ?? ''
+    const existing = groups.find((group) => group.name === name)
+    if (existing) {
+      existing.findings.push(finding)
+      continue
+    }
+    groups.push({
+      name,
+      verdict: finding.sectionVerdict ?? '',
+      governance: finding.governance ?? '',
+      findings: [finding],
+    })
+  }
+  return groups
 }
 
 function Sect({
@@ -277,10 +343,11 @@ function Sect({
   children: ReactNode
   extra?: string
 }) {
+  const { t } = useLang()
   return (
     <section className={`sect${extra ? ` ${extra}` : ''}`}>
       <div className="sect-head">
-        <h3>{title}</h3>
+        <h3>{t(title)}</h3>
         {count ? <div className="count">{count}</div> : null}
       </div>
       {children}
@@ -289,18 +356,19 @@ function Sect({
 }
 
 function Scope({ reviewed, judged, notWhat }: { reviewed: string; judged: string; notWhat: string }) {
+  const { t } = useLang()
   return (
     <section className="sect scope">
       <div>
-        <h4>What was reviewed</h4>
+        <h4>{t('What was reviewed')}</h4>
         <p>{reviewed}</p>
       </div>
       <div>
-        <h4>How it was judged</h4>
+        <h4>{t('How it was judged')}</h4>
         <p>{judged}</p>
       </div>
       <div>
-        <h4>What this is not</h4>
+        <h4>{t('What this is not')}</h4>
         <p>{notWhat}</p>
       </div>
     </section>
@@ -308,27 +376,37 @@ function Scope({ reviewed, judged, notWhat }: { reviewed: string; judged: string
 }
 
 function Close({ verdict, next }: { verdict: string; next: string }) {
+  const { t } = useLang()
   return (
     <section className="close">
       <div>
-        <div className="label">Section verdict</div>
+        <div className="label">{t('Verdict')}</div>
         <h3>{verdict}</h3>
       </div>
       <div className="next">
-        <div className="label">Next step</div>
+        <div className="label">{t('Do this first')}</div>
         <p>{next}</p>
       </div>
     </section>
   )
 }
 
-function SpineList({ tab, onPick }: { tab: number; onPick: (tab: number) => void }) {
+function SpineList({
+  tab,
+  onPick,
+  spine,
+}: {
+  tab: number
+  onPick: (tab: number) => void
+  spine: SpineGroup[]
+}) {
+  const { t } = useLang()
   return (
     <ol>
-      {SPINE.map((group) => (
+      {spine.map((group) => (
         <li key={group.group} className={tab === group.tab ? 'grp on' : 'grp'}>
           <span className="grp-head">
-            <span className="grp-name">{group.group}</span>
+            <span className="grp-name">{t(group.group)}</span>
             <span className="grp-range">{group.range}</span>
           </span>
           <ul>
@@ -340,7 +418,7 @@ function SpineList({ tab, onPick }: { tab: number; onPick: (tab: number) => void
                   onClick={() => onPick(item.tab)}
                 >
                   <span className="n">{String(item.n).padStart(2, '0')}</span>
-                  {item.title}
+                  {t(item.title)}
                 </button>
               </li>
             ))}
@@ -412,7 +490,7 @@ function PageTable({ pages }: { pages: ScanPage[] }) {
 
 export function AuditReport({
   name,
-  report,
+  report: reportIn,
   shareUrl,
   tools,
   initialTab = 1,
@@ -426,6 +504,11 @@ export function AuditReport({
   const [tab, setTab] = useState(initialTab)
   const [copied, setCopied] = useState(false)
   const [railOpen, setRailOpen] = useState(false)
+  // English by default. The switch changes the whole document, labels included.
+  const [lang, setLang] = useState<'en' | 'ar'>('en')
+  const report = useMemo(() => (lang === 'ar' ? applyArabic(reportIn) : reportIn), [reportIn, lang])
+  const t = useMemo(() => chromeFor(report, lang), [report, lang])
+  const hasArabic = Boolean(reportIn.ar)
 
   const { findings: candidates, limits } = useMemo(() => everyFinding(report), [report])
   // Every finding is sorted before a line of it is shown: the verified ones are the
@@ -449,6 +532,9 @@ export function AuditReport({
   // left out rather than shown wrong.
   const authorOk = gate.issues.every((issue) => !issue.rule.startsWith('author'))
   const pagesRead = report.pages.filter(pageWasRead)
+  const spine = buildSpine(report, findings)
+  const sectionCount = spine.reduce((total, group) => total + group.items.length, 0)
+  const rangeFor = (n: number) => spine.find((group) => group.tab === n)?.range ?? ''
   const top = findings[0]
   const first = plan[0]
   const services = Array.from(new Set(findings.map((finding) => finding.service).filter(Boolean)))
@@ -468,10 +554,12 @@ export function AuditReport({
 
   const copyLabel = !shareUrl ? 'Client link not created' : copied ? 'Copied' : 'Copy report URL'
 
-  const verdictHeadline = top ? top.title : 'No finding in this pass could carry evidence.'
-  const verdictBody = top
+  // The verdict is its own sentence about the whole pass. When the writer did not
+  // reach one, it falls back to the first finding rather than inventing a summary.
+  const verdictHeadline = report.verdict?.headline || (top ? top.title : 'No finding in this pass could carry evidence.')
+  const verdictBody = report.verdict?.body || (top
     ? top.impact.trim() || top.observed.trim()
-    : `The scan read ${say.counts}. Every candidate was checked against the page it came from and none of them could show one.`
+    : `The scan read ${say.counts}. Every candidate was checked against the page it came from and none of them could show one.`)
 
   const panel = (n: number, body: ReactNode) => (
     <div className={tab === n ? 'panel on' : 'panel'} id={`gx-p${n}`}>
@@ -480,7 +568,8 @@ export function AuditReport({
   )
 
   return (
-    <div className="gx">
+    <LangContext.Provider value={{ t, lang }}>
+    <div className="gx" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
       <header className="top">
         <div className="top-in">
           <div className="hcard">
@@ -488,7 +577,7 @@ export function AuditReport({
               <p className="eyebrow">
                 <span className="maker">Grometrix</span>
                 <span className="kind">
-                  <span className="sep">/</span>Strategic brand audit
+                  <span className="sep">/</span>{t('Strategic brand audit')}
                 </span>
               </p>
               <h1>{displayName(report, name)}</h1>
@@ -497,23 +586,33 @@ export function AuditReport({
                   {host(report.finalUrl || report.url)}
                 </a>
                 <span aria-hidden>·</span>
-                <span>Read {readDate(report.fetchedAt)}</span>
+                <span>{t('Read')} {readDate(report.fetchedAt)}</span>
               </p>
             </div>
             <div className="acts">
+              {hasArabic ? (
+                <button
+                  className="lang-switch"
+                  type="button"
+                  onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}
+                  aria-label={lang === 'ar' ? 'Show the report in English' : 'اعرض التقرير بالعربية'}
+                >
+                  {lang === 'ar' ? 'English' : 'العربية'}
+                </button>
+              ) : null}
               {tools}
               <button className="copy" type="button" onClick={() => void copy()} disabled={!shareUrl}>
-                <span>{copyLabel}</span>
+                <span>{t(copyLabel)}</span>
               </button>
               <button className="dl" type="button" onClick={() => window.print()}>
-                <span>Print / Save as PDF</span>
+                <span>{t('Print / Save as PDF')}</span>
               </button>
             </div>
           </div>
         </div>
         <div className="tabbar">
           <button type="button" className="rail-open" onClick={() => setRailOpen(true)}>
-            17 sections
+            {countLabel(sectionCount, 'sections', lang)}
           </button>
           <nav className="tabs">
             {TABS.map((label, index) => (
@@ -523,7 +622,7 @@ export function AuditReport({
                 className={tab === index + 1 ? 'tab on' : 'tab'}
                 onClick={() => setTab(index + 1)}
               >
-                {String(index + 1).padStart(2, '0')} {label}
+                {String(index + 1).padStart(2, '0')} {t(label)}
               </button>
             ))}
           </nav>
@@ -532,8 +631,8 @@ export function AuditReport({
 
       <div className="shell">
         <aside className="spine">
-          <div className="label">The audit · 17 sections</div>
-          <SpineList tab={tab} onPick={setTab} />
+          <div className="label">{t('The report')} · {countLabel(sectionCount, 'sections', lang)}</div>
+          <SpineList tab={tab} onPick={setTab} spine={spine} />
           <div className="foot">
             Every finding carries its evidence: a quote, a measured value or a render of the page. No scores, no
             estimates, no invented metrics.
@@ -541,10 +640,10 @@ export function AuditReport({
         </aside>
 
         {railOpen ? (
-          <div className="rail-sheet" role="dialog" aria-label="The 17 sections">
+          <div className="rail-sheet" role="dialog" aria-label={`The ${sectionCount} sections`}>
             <div className="rail-sheet-in">
               <div className="rail-sheet-head">
-                <span className="label">The audit · 17 sections</span>
+                <span className="label">{t('The report')} · {countLabel(sectionCount, 'sections', lang)}</span>
                 <button type="button" className="rail-close" onClick={() => setRailOpen(false)}>
                   Close
                 </button>
@@ -555,6 +654,7 @@ export function AuditReport({
                   setTab(next)
                   setRailOpen(false)
                 }}
+                spine={spine}
               />
             </div>
           </div>
@@ -565,25 +665,56 @@ export function AuditReport({
             1,
             <>
               <div className="crumb">
-                <span className="num">Tab 01 · sections 01-06</span>
-                <h2>Diagnosis &amp; brief</h2>
+                <span className="num">{t('Tab')} 01 · {t('sections')} {rangeFor(1)}</span>
+                <h2>{t('Diagnosis & brief')}</h2>
               </div>
               <p className="standfirst">
-                What the business is, what a buyer meets in the first ten minutes, and the findings that matter, each
-                one tied to the page it came from.
+                {t('What the business is, what a buyer meets in the first ten minutes, and the findings that matter, each one tied to the page it came from.')}
               </p>
 
               <article className="verdict">
                 <div>
-                  <div className="label">Verdict</div>
+                  <div className="label">{t('Verdict')}</div>
                   <h3>{verdictHeadline}</h3>
-                  <p className="say">{verdictBody}</p>
+                  {report.verdict ? null : <p className="say">{verdictBody}</p>}
                 </div>
                 <div className="pull">
-                  <div className="label">Do this first</div>
-                  <p>{first ? plain(first.text) : 'No ordered fix was recorded for this pass.'}</p>
+                  <div className="label">{t(report.verdict?.body ? 'The decision' : 'Do this first')}</div>
+                  <p>
+                    {report.verdict?.body
+                      ? plain(report.verdict.body)
+                      : first
+                        ? plain(first.text)
+                        : 'No ordered fix was recorded for this pass.'}
+                  </p>
                 </div>
               </article>
+
+              {report.moves && report.moves.length > 0 ? (
+                <Sect title="What to do first" count={countLabel(report.moves.length, 'moves', lang)}>
+                  <p className="muted" style={{ marginTop: 0 }}>
+                    {t('In the order to do them. Each one names the finding it answers, what it takes, and what is different once it is done.')}
+                  </p>
+                  <ol className="moves">
+                    {report.moves.map((move, index) => (
+                      <li key={`${move.do}-${index}`} className="move">
+                        <div className="move-n">{String(index + 1).padStart(2, '0')}</div>
+                        <div className="move-body">
+                          <p className="move-do">{plain(move.do)}</p>
+                          <dl>
+                            <dt>{t('Answers')}</dt>
+                            <dd>{plain(move.answers)}</dd>
+                            <dt>{t('Takes')}</dt>
+                            <dd>{plain(move.effort)}</dd>
+                            <dt>{t('Done when')}</dt>
+                            <dd>{plain(move.after)}</dd>
+                          </dl>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </Sect>
+              ) : null}
 
               <Sect title="Where it stands, in one page" count={say.counts}>
                 <p className="standfirst" style={{ marginTop: 0 }}>
@@ -603,7 +734,7 @@ export function AuditReport({
 
               <Sect
                 title="Executive diagnosis"
-                count={findings.length === 1 ? '1 finding' : `${findings.length} findings`}
+                count={countLabel(findings.length, 'findings', lang)}
               >
                 {findings.length === 0 ? (
                   <p className="muted">{say.evidence}</p>
@@ -643,7 +774,7 @@ export function AuditReport({
                         <td>{host(page.url)}</td>
                         {pageWasRead(page) ? (
                           <>
-                            <td>{page.h1 ? plain(page.h1) : 'No heading'}</td>
+                            <td>{pageHeading(page) ? plain(pageHeading(page)) : 'No heading'}</td>
                             <td>{page.description ? plain(page.description) : 'No description'}</td>
                           </>
                         ) : (
@@ -686,13 +817,14 @@ export function AuditReport({
             2,
             <>
               <div className="crumb">
-                <span className="num">Tab 02 · sections 07-08</span>
-                <h2>Journey &amp; problems</h2>
+                <span className="num">{t('Tab')} 02 · {t('sections')} {rangeFor(2)}</span>
+                <h2>{t('Journey & problems')}</h2>
               </div>
               <p className="standfirst">
-                The pages in the order a buyer meets them, then every finding that carries its evidence.
+                {t('The pages in the order a buyer meets them, then every finding that carries its evidence.')}
               </p>
 
+              {findings.some((finding) => finding.section) ? null : (
               <Sect title="The path a buyer takes" count={`${report.pages.length} pages`}>
                 <div className="matrix-wrap">
 <table className="matrix">
@@ -717,7 +849,7 @@ export function AuditReport({
                             ? 'nothing is claimed from a page that did not answer'
                             : [
                                 page.description ? '' : 'no description',
-                                page.h1 ? '' : 'no heading',
+                                pageHeading(page) ? '' : 'no heading',
                                 page.imagesWithoutAlt > 0 ? `${page.imagesWithoutAlt} images without alt text` : '',
                               ]
                                 .filter(Boolean)
@@ -729,17 +861,63 @@ export function AuditReport({
                 </table>
 </div>
               </Sect>
+              )}
 
               <Sect
                 title="The findings"
-                count={findings.length === 1 ? '1 finding' : `${findings.length} findings`}
+                count={countLabel(findings.length, 'findings', lang)}
               >
                 {findings.length === 0 ? (
                   <p className="muted">{say.evidence}</p>
                 ) : (
-                  findings.map((finding) => <FindingCard key={finding.id} report={report} finding={finding} />)
+                  groupBySection(findings).map((group) => (
+                    <div key={group.name || 'findings'} className="finding-group">
+                      {group.name ? (
+                        <div className="group-head">
+                          <h3>{plain(group.name)}</h3>
+                          {group.verdict ? <p className="say">{plain(group.verdict)}</p> : null}
+                          {group.governance ? (
+                            <p className="muted">
+                              {t('The rule from here')}: {plain(group.governance)}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {group.findings.map((finding) => (
+                        <FindingCard key={finding.id} report={report} finding={finding} />
+                      ))}
+                    </div>
+                  ))
                 )}
               </Sect>
+
+
+              {report.copy && report.copy.length > 0 ? (
+                <Sect title="The copy, written" count={countLabel(report.copy.length, 'blocks', lang)}>
+                  <p className="muted" style={{ marginTop: 0 }}>
+                    {t('The line that runs today, and the line to publish instead. Facts the brand has to supply are in brackets, and the PDF prints the language on screen.')}
+                  </p>
+                  {report.copy.map((item) => (
+                    <div key={item.block} className="copy-block">
+                      <div className="label">{t(item.block)}</div>
+                      <p className="copy-current">
+                        {t('Runs today')}:{' '}
+                        <span dir="ltr" style={{ unicodeBidi: 'isolate' }}>
+                          {item.current ? `“${plain(item.current)}”` : '—'}
+                        </span>
+                      </p>
+                      <p className="copy-new" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
+                        {plain(lang === 'ar' ? item.arabic : item.english)}
+                      </p>
+                      {item.placeholders.length ? (
+                        <p className="copy-needs">
+                          {t('The brand supplies')}: {item.placeholders.join(' · ')}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                </Sect>
+              ) : null}
 
               <Scope
                 reviewed={`The pages listed above, read on ${readDate(report.fetchedAt)}.`}
@@ -748,7 +926,10 @@ export function AuditReport({
               />
 
               <Close
-                verdict={top ? `The problems sit where the buyer has to work something out alone: ${top.title.toLowerCase()}` : 'No finding in this pass could carry evidence.'}
+                verdict={
+                  report.verdict?.headline ||
+                  (top ? top.title : 'No finding in this pass could carry evidence.')
+                }
                 next={first ? first.text : 'Read more of the site before acting.'}
               />
             </>,
@@ -758,8 +939,8 @@ export function AuditReport({
             3,
             <>
               <div className="crumb">
-                <span className="num">Tab 03 · sections 09-11</span>
-                <h2>Positioning &amp; rivals</h2>
+                <span className="num">{t('Tab')} 03 · {t('sections')} {rangeFor(3)}</span>
+                <h2>{t('Positioning & rivals')}</h2>
               </div>
               <p className="standfirst">
                 What the business says it is, in its own words, and how it measures against the peers this pass could
@@ -780,7 +961,7 @@ export function AuditReport({
                     {report.pages.map((page) => (
                       <tr key={page.url}>
                         <td>{host(page.url)}</td>
-                        <td>{page.h1 ? `“${plain(page.h1)}”` : 'no heading published'}</td>
+                        <td>{pageHeading(page) ? `“${plain(pageHeading(page))}”` : 'no heading published'}</td>
                         <td>{page.description ? `“${plain(page.description)}”` : 'no description published'}</td>
                       </tr>
                     ))}
@@ -789,9 +970,10 @@ export function AuditReport({
 </div>
               </Sect>
 
+              {competitors.length === 0 ? null : (
               <Sect
                 title="The comparison set"
-                count={competitors.length ? `${competitorsRead.length} of ${competitors.length} read` : 'none'}
+                count={`${competitorsRead.length} of ${competitors.length} read`}
               >
                 {competitors.length === 0 ? (
                   <p className="muted">
@@ -840,10 +1022,13 @@ export function AuditReport({
 </div>
                 )}
               </Sect>
+              )}
 
-              <Sect title="Where the comparison stops">
-                <p>{say.comparison}</p>
-              </Sect>
+              {competitors.length === 0 ? null : (
+                <Sect title="Where the comparison stops">
+                  <p>{say.comparison}</p>
+                </Sect>
+              )}
 
               <Scope
                 reviewed={
@@ -870,8 +1055,8 @@ export function AuditReport({
             4,
             <>
               <div className="crumb">
-                <span className="num">Tab 04 · sections 12-13</span>
-                <h2>Content &amp; language</h2>
+                <span className="num">{t('Tab')} 04 · {t('sections')} {rangeFor(4)}</span>
+                <h2>{t('Content & language')}</h2>
               </div>
               <p className="standfirst">
                 What the copy carries, in which language, and what the page structure does to a reader who arrives
@@ -922,7 +1107,7 @@ export function AuditReport({
                         <td>{host(page.url)}</td>
                         {pageWasRead(page) ? (
                           <>
-                            <td>{page.h1 ? 'Present' : 'Missing'}</td>
+                            <td>{pageHeading(page) ? 'Present' : 'Missing'}</td>
                             <td>{page.images}</td>
                             <td>{page.imagesWithoutAlt}</td>
                           </>
@@ -955,8 +1140,8 @@ export function AuditReport({
             5,
             <>
               <div className="crumb">
-                <span className="num">Tab 05 · sections 14-17</span>
-                <h2>Roadmap &amp; method</h2>
+                <span className="num">{t('Tab')} 05 · {t('sections')} {rangeFor(5)}</span>
+                <h2>{t('Roadmap & method')}</h2>
               </div>
               <p className="standfirst">
                 The order to do it in, what each step needs, and what this pass did not look at.
@@ -986,17 +1171,15 @@ export function AuditReport({
                 )}
               </Sect>
 
-              <Sect title="What each fix needs">
-                {services.length === 0 ? (
-                  <p className="muted">No service was named, because no finding justified one.</p>
-                ) : (
+              {services.length === 0 ? null : (
+                <Sect title="What each fix needs">
                   <ul style={{ margin: 0, paddingLeft: 20 }}>
                     {services.map((service) => (
                       <li key={service}>{service}</li>
                     ))}
                   </ul>
-                )}
-              </Sect>
+                </Sect>
+              )}
 
               <Sect
                 title="What this pass could not verify"
@@ -1051,5 +1234,6 @@ export function AuditReport({
         </main>
       </div>
     </div>
+    </LangContext.Provider>
   )
 }

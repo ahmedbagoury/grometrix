@@ -1,4 +1,4 @@
-import { screenshotFor, type ScanCheck, type ScanReport } from '@/domain/scan'
+import { screenshotFor, type ScanCheck, type ScanGap, type ScanReport } from '@/domain/scan'
 
 /**
  * The report as the page reads it.
@@ -62,6 +62,16 @@ export interface Finding {
   sourceUrl: string | null
   quote: string
   evidence: FindingEvidence
+  /** The repeatable sentence under the title. */
+  sentence?: string
+  /** What the customer does, when the writer separated it from the business cost. */
+  customer: string
+  /** What that costs the business. */
+  business: string
+  /** The section this finding belongs to, and what that section proves. */
+  section: string
+  sectionVerdict: string
+  governance: string
   /** True when the item is a limit of this reading, not a fact about the business. */
   limit: boolean
   /** Other pages that show the same defect, when two findings were merged into one. */
@@ -168,7 +178,7 @@ function titleFrom(text: string, max = 96): string {
 
 /** One gap, with its parts split out of the sentences the scanner wrote. */
 export function readGap(
-  gap: { gap: string; closes: string; sourceUrl: string | null; quote: string },
+  gap: ScanGap,
   index: number,
   /** The check that measured the same page, when one did. Its count is the evidence. */
   check?: ScanCheck | null,
@@ -176,7 +186,8 @@ export function readGap(
   absent: AbsenceEvidence | null = null,
 ): Finding {
   const raw = clean(gap.gap)
-  const priority = readPriority(raw)
+  // The writer sets the severity; the text is the fallback.
+  const priority = (gap.severity as PriorityKey | undefined) ?? readPriority(raw)
   const withoutPriority = raw.replace(/\bpriority\s*:\s*(critical|high|medium|low)\.?/i, '').trim()
   const { head: observedPart, rest: afterImpact } = take(withoutPriority, /\bimpact\s*:/i)
   const observed = stripLabels(observedPart)
@@ -188,7 +199,15 @@ export function readGap(
 
   return {
     id: `gap-${index + 1}`,
-    title: titleFrom(observed),
+    // The writer's argument is the card's title when it supplied one: a title is a
+    // claim, and the measurement belongs under it, not in it.
+    title: (gap.title ?? '').trim() || titleFrom(observed),
+    sentence: gap.sentence ?? '',
+    customer: clean(gap.customer ?? ''),
+    business: clean(gap.business ?? ''),
+    section: clean(gap.section ?? ''),
+    sectionVerdict: clean(gap.sectionVerdict ?? ''),
+    governance: clean(gap.governance ?? ''),
     observed,
     impact,
     closes,
@@ -219,6 +238,12 @@ export function readCheck(
   return {
     id: `check-${check.id || index + 1}`,
     title: titleFrom(observed),
+    sentence: '',
+    customer: '',
+    business: '',
+    section: '',
+    sectionVerdict: '',
+    governance: '',
     observed,
     impact: '',
     closes: clean(check.closes),
@@ -280,6 +305,12 @@ export function readBuyerPoint(
   return {
     id: `buyer-${index + 1}`,
     title: titleFrom(observed),
+    sentence: '',
+    customer: '',
+    business: '',
+    section: '',
+    sectionVerdict: '',
+    governance: '',
     observed,
     impact: stripLabels(afterImpact),
     closes: '',

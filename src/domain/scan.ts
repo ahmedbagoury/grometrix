@@ -52,6 +52,23 @@ export interface ScanGap {
   closes: string
   sourceUrl: string | null
   quote: string
+  /** The argument the finding makes, when the writer supplied one. The card's title. */
+  title?: string
+  /** The same title in Arabic, authored with the argument. */
+  titleAr?: string
+  /** The repeatable sentence under the title: what the client says out loud. */
+  sentence?: string
+  sentenceAr?: string
+  /** What the customer does, when the writer separated it from the business cost. */
+  customer?: string
+  /** What that costs the business. */
+  business?: string
+  /** The section the finding belongs to, and that section's verdict and rule. */
+  section?: string
+  sectionVerdict?: string
+  governance?: string
+  /** Set by the writer, never invented at render time. */
+  severity?: 'critical' | 'high' | 'medium'
 }
 
 export interface ScanAction {
@@ -69,10 +86,72 @@ export interface ScanModelState {
   mode?: 'ready' | 'off' | 'pending' | 'failed'
 }
 
+/** One move a client can start, in the order the report argues for it. */
+export interface ScanMove {
+  /** What to do, as an action the brand can start. */
+  do: string
+  /** The finding this answers, by its title. */
+  answers: string
+  /** What it takes, in plain terms. Never an invented number of hours. */
+  effort: string
+  /** What is different once it is done: an observable state, not a promised metric. */
+  after: string
+}
+
+/**
+ * The report's own verdict. It is its own sentence about the whole pass: it must
+ * never be a finding's title, a section verdict, or a list, and it points at the
+ * move the rest waits on.
+ */
+export interface ScanVerdict {
+  /** One sentence about the brand, at most 24 words. */
+  headline: string
+  /** The decision the rest of the audit waits on, in one sentence. */
+  body: string
+}
+
+/** One block of copy the engine wrote: the line today, and the line to publish. */
+export interface ScanCopyBlock {
+  block: string
+  current: string
+  english: string
+  arabic: string
+  /** Facts the brand has to supply, as they appear in brackets. */
+  placeholders: string[]
+}
+
+/**
+ * The Arabic edition, written once when the report is made and stored with it.
+ * The switch at the top reads this; nothing is translated at render time, so the
+ * screen and the PDF cannot drift apart.
+ */
+export interface ScanArabicEdition {
+  /** The section names, in Arabic, keyed by the library's English name. */
+  sectionNames?: Record<string, string>
+  /** The report's own words: tabs, section titles, labels, buttons. */
+  chrome: Record<string, string>
+  verdict?: { headline: string; body: string }
+  sections?: { name: string; verdict: string; governance: string }[]
+  /** One entry per gap, in the same order as the English. */
+  gaps?: { observation: string; customer: string; business: string; fix: string }[]
+  /** One entry per move, in the same order as the English. */
+  moves?: { do: string; answers: string; effort: string; after: string }[]
+}
+
 export interface ScanReport {
   url: string
   finalUrl: string
   fetchedAt: string
+  /** At most five moves, first one first. The report's recommendations section. */
+  moves?: ScanMove[]
+  /** The verdict the whole pass reaches, written once, above the findings. */
+  verdict?: ScanVerdict
+  /** The copy the engine wrote for this brand, English and Arabic, block by block. */
+  copy?: ScanCopyBlock[]
+  /** A total the copy adds up from published prices. Always labelled a proposal. */
+  proposal?: { english: string; arabic: string }
+  /** The whole report in Arabic, written at scan time. */
+  ar?: ScanArabicEdition
   business: ScanBusiness
   buyerView: ScanBuyerPoint[]
   gaps: ScanGap[]

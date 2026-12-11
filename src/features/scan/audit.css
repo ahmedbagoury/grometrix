@@ -294,3 +294,62 @@
 .gx .swot ul{font-size:8.5pt}
 .gx a{text-decoration:none}
 }
+/* The moves: the section a client reads first. */
+.moves { margin: 0; padding: 0; list-style: none; }
+.move { display: flex; gap: 16px; padding: 16px 0; border-top: 1px solid var(--line, #E7E4DE); }
+.move:first-child { border-top: 0; padding-top: 4px; }
+.move-n { font-size: 12px; letter-spacing: .08em; color: #8A8578; min-width: 22px; padding-top: 3px; }
+.move-body { min-width: 0; }
+.move-do { margin: 0 0 8px; font-size: 17px; line-height: 1.45; color: #20242B; font-weight: 600; }
+.move dl { display: grid; grid-template-columns: 74px 1fr; gap: 4px 12px; margin: 0; }
+.move dt { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #8A8578; padding-top: 2px; }
+.move dd { margin: 0; font-size: 14px; line-height: 1.5; color: #4A4740; }
+@media (max-width: 640px) {
+  .move { gap: 10px; }
+  .move dl { grid-template-columns: 1fr; gap: 2px; }
+  .move dd { margin-bottom: 6px; }
+}
+
+/* The language switch: one report, read in either language. */
+.lang-switch {
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: #F7F5F0;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  letter-spacing: .04em;
+  cursor: pointer;
+}
+.lang-switch:hover { background: rgba(255, 255, 255, 0.12); }
+.gx[dir='rtl'] .sect-head, .gx[dir='rtl'] .crumb { text-align: right; }
+.gx[dir='rtl'] .move dl { grid-template-columns: 74px 1fr; }
+.gx[dir='rtl'] .rows .k { text-align: right; }
+
+/* Mobile RTL: the header card and the tab row must not clip or run off the edge. */
+.gx .acts { flex-wrap: wrap; gap: 8px; }
+.gx[dir='rtl'] .acts { justify-content: flex-start; }
+@media (max-width: 640px) {
+  .gx .hcard { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .gx .acts { width: 100%; }
+  /* Five tabs on a phone: wrap them rather than cutting one in half at the edge. */
+  .gx .tabs { flex-wrap: wrap; gap: 6px; }
+  .gx .tabs .tab { font-size: 11px; padding: 5px 9px; }
+  .gx .rail-open { flex: 0 0 auto; }
+}
+
+/* The repeatable sentence under a card's title. */
+.card-sentence { margin: 6px 0 14px; font-size: 15px; line-height: 1.5; color: #4A4740; }
+.gx[dir='rtl'] .card-sentence { font-size: 16px; line-height: 1.7; }
+
+/* The copy the engine wrote, in the language on screen. */
+.copy-block { padding: 18px 0; border-top: 1px solid var(--line, #E7E4DE); }
+.copy-block:first-of-type { border-top: 0; }
+.copy-current { margin: 6px 0 10px; font-size: 13px; line-height: 1.5; color: #8A8578; }
+.copy-new { margin: 0; font-size: 19px; line-height: 1.5; color: #20242B; font-weight: 600; }
+.copy-new[dir='rtl'] { font-size: 20px; line-height: 1.7; }
+.copy-needs { margin: 10px 0 0; font-size: 12px; color: #8A8578; }
+@media (max-width: 640px) { .copy-new { font-size: 17px; } .copy-new[dir='rtl'] { font-size: 18px; } }
+
+/* A quoted English line inside the Arabic edition keeps its own direction. */
+.copy-current span[dir='ltr'] { unicode-bidi: isolate; display: inline-block; }
