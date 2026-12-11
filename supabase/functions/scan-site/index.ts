@@ -1335,7 +1335,9 @@ Deno.serve(async (request: Request) => {
     .map((link) => ({ kind: 'extra' as const, url: link.toString() }))
 
   const pages: PageResult[] = [home]
-  const excerpts: { url: string; text: string }[] = [{ url: home.url, text: textOf(homeFetch.text).slice(0, 2000) }]
+  // 800 characters a page, not 2000: the free tier meters tokens per minute, and
+  // a request that carries the whole page is refused before the model reads it.
+  const excerpts: { url: string; text: string }[] = [{ url: home.url, text: textOf(homeFetch.text).slice(0, 800) }]
   // Every link on every page read, so a policy page a buyer can reach from the
   // footer is known even when it is not the page we happened to read.
   const allLinks: { href: string; text: string }[] = [...links]
@@ -1363,7 +1365,7 @@ Deno.serve(async (request: Request) => {
       continue
     }
     pages.push(analysePage(fetched.text, fetched.finalUrl, candidate.kind, fetched.status))
-    excerpts.push({ url: fetched.finalUrl, text: textOf(fetched.text).slice(0, 2000) })
+    excerpts.push({ url: fetched.finalUrl, text: textOf(fetched.text).slice(0, 800) })
     allLinks.push(...linksIn(fetched.text, fetched.finalUrl))
   }
 
