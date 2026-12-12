@@ -44,6 +44,8 @@ jobs:
       - run: npm ci
       - name: Build
         env:
+          # Served at the root of grometrix.github.io (org Pages site), not under /grometrix/.
+          VITE_BASE_PATH: /
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
